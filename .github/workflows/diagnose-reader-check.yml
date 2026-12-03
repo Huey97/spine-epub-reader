@@ -1,23 +1,32 @@
-name: Diagnose the reader check
+name: Repeat the reader check
 on:
   push:
     branches: [diagnose-reader-check]
 permissions:
-  actions: read
   contents: read
 jobs:
-  log:
+  repeat:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
     steps:
-      - name: Read errors from the reported job
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v6
+        with:
+          ref: 92a243c
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Replay the Webview suite
+        shell: bash
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/144151373157/logs" > "$RUNNER_TEMP/job.log"
-          cleaned="$RUNNER_TEMP/job-clean.log"
-          sed -E 's/\x1B\[[0-9;]*[mK]//g' "$RUNNER_TEMP/job.log" > "$cleaned"
-          grep -Ei '✖|test at|AssertionError|TimeoutError|^.{0,45}(Expected|actual:|not ok|TypeError|Error:)' "$cleaned" |
-            tail -20 | cut -c 31-500 | while IFS= read -r line; do
-              printf '::notice::%s\n' "$line"
-            done
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          printf '::notice::%s\n' "$("$PLAYWRIGHT_CHROMIUM_EXECUTABLE" --version)"
+          if ! npm run test:ui 2>&1 | tee "$RUNNER_TEMP/webview.log"; then
+            grep -Ei '✖|AssertionError|TimeoutError|not ok|error:' "$RUNNER_TEMP/webview.log" |
+              tail -16 | while IFS= read -r line; do printf '::error::%s\n' "${line:0:500}"; done || true
+            exit 1
+          fi
