@@ -1293,20 +1293,34 @@ test("Keyboard cross-reference jumps focus the same-chapter and cross-chapter ta
   assert.equal(await page.locator('#toc button[aria-current="location"]').innerText(), "恢复示例");
 });
 
-test("A short footnote preview shows the heading and first line with both actions visible", async (t) => {
-  const { page, text } = await browserReader(t, { viewport: { width: 340, height: 225 } });
-  await text.getByRole("link", { name: "术语脚注" }).press("Enter");
-  const preview = page.frameLocator("#footnote-content");
-  const paragraph = preview.locator("#wal-note p");
-  await paragraph.waitFor();
-  assert.ok(await paragraph.evaluate((node) => {
-    const range = new Range();
-    range.selectNodeContents(node);
-    return range.getClientRects()[0].bottom <= innerHeight;
-  }));
-  const dialog = page.getByRole("dialog", { name: "Footnote" });
-  assert.ok(await dialog.evaluate((node) => node.scrollHeight === node.clientHeight));
-  assert.equal(await dialog.getByRole("button", { name: "Close" }).evaluate((node) => node === document.activeElement), true);
+test("A short footnote preview shows the first line and both actions at up to 200% text size", async (t) => {
+  for (const size of ["100", "200"]) {
+    const { page, text } = await browserReader(t, { viewport: { width: 340, height: 225 } });
+    await page.locator("#appearance-button").click();
+    await page.locator("#size").fill(size);
+    await page.locator("#appearance-button").click();
+    const source = text.getByRole("link", { name: "术语脚注" });
+    await source.press("Enter");
+    const preview = page.frameLocator("#footnote-content");
+    const paragraph = preview.locator("#wal-note p");
+    await paragraph.waitFor();
+    const showsFirstLine = () => paragraph.evaluate((node) => {
+      const range = new Range();
+      range.selectNodeContents(node);
+      return range.getClientRects()[0].bottom <= innerHeight;
+    });
+    assert.ok(await showsFirstLine(), `the first line should be in view at ${size}%`);
+    assert.equal(await preview.locator("body").evaluate((node) => getComputedStyle(node).zoom), String(Number(size) / 100));
+    const dialog = page.getByRole("dialog", { name: "Footnote" });
+    assert.ok(await dialog.evaluate((node) => node.scrollHeight === node.clientHeight));
+    assert.equal(await dialog.getByRole("button", { name: "Close" }).evaluate((node) => node === document.activeElement), true);
+    if (size === "200") {
+      await page.setViewportSize({ width: 340, height: 400 });
+      assert.ok(await showsFirstLine(), "the zoomed text should stay in view after resizing");
+    }
+    await dialog.getByRole("button", { name: "Close" }).press("Escape");
+    assert.equal(await source.evaluate((node) => node === node.ownerDocument.activeElement), true);
+  }
 });
 
 test("Footnote previews show the referenced passage, use reader typography and restore keyboard focus", async (t) => {
