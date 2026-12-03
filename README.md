@@ -72,15 +72,15 @@ VS Code 1.106.3 on one Linux x64 host, using a **74.3 MiB EPUB with 72 illustrat
 
 | Reader | Quick Open to first decoded illustration |
 | --- | ---: |
-| **Spine 0.5.2** | **322 ms** |
-| Zovo EPUB Viewer | 634 ms |
-| Office Viewer | 2,642 ms |
+| **Spine 0.5.2** | **329 ms** |
+| Zovo EPUB Viewer | 559 ms |
+| Office Viewer | 2,619 ms |
 
-Across 10 chapter changes, Spine took **100 ms median and 134 ms P95** through image decoding. These single-run desktop measurements used separate VS Code profiles on the same host. [Test setup and results](docs/testing.md#052-性能对照)
+Across 10 chapter changes, Spine took **100 ms median and 133 ms P95** through image decoding. These single-run desktop measurements used separate VS Code profiles on the same host. [Test setup and results](docs/testing.md#052-性能对照)
 
-Zovo led on two of the three small DAISY test books. Across five opens per book, median cover times ranged from **285–316 ms** for Zovo, **301–322 ms** for Spine, and **656–691 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
+Zovo led on the three small DAISY test books. Across five opens per book, median cover times ranged from **281–311 ms** for Zovo, **298–323 ms** for Spine, and **624–707 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
 
-In a separate Node.js benchmark on the illustrated EPUB, the first search batch arrived in **0.2 ms median** and the full scan finished in **13.4 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
+In a separate Node.js benchmark on the illustrated EPUB, the first search batch arrived in **0.2 ms median** and the full scan finished in **11.8 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
 
 ## Reading
 

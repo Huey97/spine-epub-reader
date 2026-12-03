@@ -72,15 +72,15 @@
 
 | 阅读器 | 从 Quick Open 打开到首图解码完成 |
 | --- | ---: |
-| **Spine 0.5.2** | **322 ms** |
-| Zovo EPUB Viewer | 634 ms |
-| Office Viewer | 2,642 ms |
+| **Spine 0.5.2** | **329 ms** |
+| Zovo EPUB Viewer | 559 ms |
+| Office Viewer | 2,619 ms |
 
-连续测 10 次切章到插图解码完成，Spine 中位数为 **100 ms**，P95 为 **134 ms**。首图表格每款阅读器各测一轮，使用同一台机器上的独立 VS Code 配置。 [测试方法与结果](docs/testing.md#052-性能对照)
+连续测 10 次切章到插图解码完成，Spine 中位数为 **100 ms**，P95 为 **133 ms**。首图表格每款阅读器各测一轮，使用同一台机器上的独立 VS Code 配置。 [测试方法与结果](docs/testing.md#052-性能对照)
 
-三本较小的 DAISY 公开样书中，Zovo 在两本上更快完成封面解码。每本书打开五次，中位数为 Zovo **285–316 ms**、Spine **301–322 ms**、Office Viewer **656–691 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书对照)
+三本较小的 DAISY 公开样书上，Zovo 更快完成封面解码。每本书打开五次，中位数为 Zovo **281–311 ms**、Spine **298–323 ms**、Office Viewer **624–707 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书对照)
 
-同一本图文 EPUB 的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **13.4 ms**。 [基准脚本](scripts/measure.mjs)
+同一本图文 EPUB 的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **11.8 ms**。 [基准脚本](scripts/measure.mjs)
 
 ## 阅读
 
