@@ -33,7 +33,7 @@
 
 ## Why Spine
 
-- **Under 200 KiB, with chapters prepared as you scroll.** Spine prepares adjacent chapters near the page edge and keeps a small buffer in the reader.
+- **A roughly 200 KiB download, with chapters prepared as you scroll.** Spine prepares adjacent chapters near the page edge and keeps a small buffer in the reader.
 - **Built for technical books.** Select and copy the original text. Chinese and Japanese prose gets a small visual gap beside Latin letters and digits. Wide code and tables scroll within the page. Spine supports embedded fonts, searchable ruby readings, vertical Japanese text, and MathML 3 with brackets and separators intact.
 - **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
@@ -64,16 +64,15 @@ VS Code 1.106.3 on one Linux x64 host, using a **74.3 MiB EPUB with 72 illustrat
 
 | Reader | Quick Open to first decoded illustration |
 | --- | ---: |
-| **Spine 0.5.1** | **347 ms** |
-| Spine 0.5.0 | 354 ms |
-| Zovo EPUB Viewer 0.2.7 | 674 ms |
-| Office Viewer 4.2.3 | 2,643 ms |
+| **Spine 0.5.2** | **322 ms** |
+| Zovo EPUB Viewer | 634 ms |
+| Office Viewer | 2,642 ms |
 
-In 10 chapter changes, Spine 0.5.1 measured **100 ms median and 134 ms P95** through image decoding. Spine 0.5.0 measured 117 ms and 151 ms. These single-run desktop measurements used separate VS Code profiles on the same host. [Test setup and repeat-run results](docs/testing.md#051-性能对照)
+Across 10 chapter changes, Spine took **100 ms median and 134 ms P95** through image decoding. These single-run desktop measurements used separate VS Code profiles on the same host. [Test setup and results](docs/testing.md#052-性能对照)
 
-On three small DAISY test books, Zovo was slightly quicker to the first decoded cover. Median times were **285–297 ms** for Zovo, **308–326 ms** for Spine, and **677–679 ms** for Office Viewer across five opens per book. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
+Zovo led on two of the three small DAISY test books. Across five opens per book, median cover times ranged from **285–316 ms** for Zovo, **301–322 ms** for Spine, and **656–691 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
 
-In a separate Node.js benchmark on the same book, the first search batch arrived in **0.2 ms median** and the full scan finished in **12.9 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
+In a separate Node.js benchmark on the illustrated EPUB, the first search batch arrived in **0.2 ms median** and the full scan finished in **13.4 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
 
 ## Reading
 
@@ -105,7 +104,7 @@ Books open read-only. Progress, bookmarks, and appearance preferences stay with 
 
 ## Compared with other VS Code readers
 
-**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** opens many document formats and remembers EPUB reading progress. Spine loads chapters on demand. In the 74.3 MiB test above, the first illustration appeared in 347 ms with Spine and 2,643 ms with Office Viewer.
+**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** opens many document formats and remembers EPUB reading progress. Spine loads chapters on demand and opened the illustrated EPUB sooner in the first-image test above.
 
 **[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** supports paged, scrolling, and two-column layouts, footnote previews, and keyboard search navigation. Spine preserves publisher CSS, embedded fonts, and inline SVG, and fits single-page fixed layouts to the editor.
 

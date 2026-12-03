@@ -51,21 +51,19 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 
 两款扩展都显示了同一技术样书的中文、插图、代码块和表格，并保留了原书的斜体样式。实测了在同一 VS Code 配置中由 Office Viewer 打开，再通过 **Reopen Editor With…** 切到 Spine。另测了同一书籍关闭、重开和重启 VS Code 后的段落恢复，以及书签的回跳和删除。
 
-## 0.5.1 性能对照
+## 0.5.2 性能对照
 
-在同一 Linux x64 主机、VS Code 1.106.3 上测试已打包的两个 Spine 版本和 Office Viewer 4.2.3。各自使用独立配置，操作系统文件缓存自然保留。用同一生成器创建的图文 EPUB 为 74.3 MiB，共 72 章，每章包含一张 600 × 600 的 PNG。打开计时从 Quick Open 选中文件到 Webview 内首张图片解码完成。切章计时从点击「下一页」到目标章节图像解码完成，连续测 10 次。
+在同一 Linux x64 主机、VS Code 1.106.3 上安装 Spine 0.5.2、Zovo 0.2.7 和 Office Viewer 4.2.3。各自使用独立配置，操作系统文件缓存自然保留。用同一生成器创建的图文 EPUB 为 74.3 MiB，共 72 章，每章包含一张 600 × 600 的 PNG。打开计时从 Quick Open 选中文件到 Webview 内首张图片解码完成。切章计时从点击「下一页」到目标章节图像解码完成，连续测 10 次。
 
-| 测量 | Spine 0.5.0 | Spine 0.5.1 | Zovo EPUB Viewer 0.2.7 | Office Viewer 4.2.3 |
-| --- | ---: | ---: | ---: | ---: |
-| 大样书首图 | 354 ms | 347 ms | 674 ms | 2,643 ms |
-| 大样书切章中位数 | 117 ms | 100 ms | — | — |
-| 大样书切章 P95 | 151 ms | 134 ms | — | — |
+| 测量 | Spine 0.5.2 | Zovo EPUB Viewer | Office Viewer |
+| --- | ---: | ---: | ---: |
+| 大样书首图 | 322 ms | 634 ms | 2,642 ms |
+| 大样书切章中位数 | 100 ms | — | — |
+| 大样书切章 P95 | 134 ms | — | — |
 
-表中每个版本各取一轮。另一次安装回归中，Spine 0.5.1 首图为 346 ms，切章中位数 100 ms、P95 为 133 ms。Office Viewer 的加载状态完全结束为 10,979 ms，该指标与首图解码分开计时。Spine 在较小中文样书上的首图单次计时分别为 545 ms 与 570 ms。书籍结构、硬件、缓存与打开顺序都会影响结果。
+表中每款阅读器各测一轮。Office Viewer 的加载状态在 10,983 ms 时结束，首图更早解码，因此分开记录。横线表示该项未测。书籍结构、硬件、缓存与打开顺序都会影响结果。
 
-Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Code 配置打开同一生成样书，直到首张 600 × 600 图片解码完成。复测为 638 ms。横线表示该项未测。 [Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)
-
-同一生成 EPUB 的 Node.js 24.22.3 引擎基准每轮重新打开书籍，共 12 轮。查询 `Chapter 1` 命中 11 个段落，首批结果中位数为 0.2 ms、P95 为 1.0 ms，完整扫描中位数为 12.9 ms、P95 为 21.1 ms。从打开归档到首章准备完成的中位数为 9.3 ms、P95 为 33.4 ms。 [基准脚本](../scripts/measure.mjs)
+同一生成 EPUB 的 Node.js 24.22.3 引擎基准每轮重新打开书籍，共 12 轮。查询 `Chapter 1` 命中 11 个段落，首批结果中位数为 0.2 ms、P95 为 1.1 ms，完整扫描中位数为 13.4 ms、P95 为 23.2 ms。从打开归档到首章准备完成的中位数为 9.4 ms、P95 为 33.7 ms。 [基准脚本](../scripts/measure.mjs)
 
 阅读器接近页边时最多准备相邻的两章。单章估算不超过 4 MiB 才提前传入 Webview。较大的章节仍可在扩展宿主缓冲。切到预备章节时直接渲染，测试覆盖避免第二次宿主请求、保留原页位置与双向跨页。
 
@@ -75,15 +73,15 @@ Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Co
 
 从 DAISY 下载 Basic Functionality 2.0.0、Visual Adjustments 2.0.0 和 Mathematics 1.1.1，保持原文件内容。三款扩展各在同一台 Linux 主机的独立 VS Code 1.106.3 配置中开启一次。每轮轮换样书顺序，每本打开五次，并在两次打开之间关闭标签页。从 Quick Open 点选样书到真实封面解码计时。下表为毫秒中位数。 [DAISY 样书](https://epubtest.org/test-books)
 
-| 公开样书 | Spine 0.5.1 | Zovo 0.2.7 | Office Viewer 4.2.3 |
+| 公开样书 | Spine 0.5.2 | Zovo EPUB Viewer | Office Viewer |
 | --- | ---: | ---: | ---: |
-| Basic Functionality | 308 | 293 | 677 |
-| Visual Adjustments | 326 | 285 | 677 |
-| Mathematics | 309 | 297 | 679 |
+| Basic Functionality | 322 | 285 | 691 |
+| Visual Adjustments | 311 | 316 | 670 |
+| Mathematics | 301 | 285 | 656 |
 
-用仓库中的命令再测一轮，三本书的中位数范围分别为 Spine 304–320 ms、Zovo 277–285 ms、Office Viewer 672–724 ms。此处计的是启动阅读到封面解码的耗时。完整的 DAISY 无障碍评测各有独立判据。 [DAISY 评测方法](https://epubtest.org/participate)
+此处计的是启动阅读到封面解码的耗时。完整的 DAISY 无障碍评测各有独立判据。 [DAISY 评测方法](https://epubtest.org/participate)
 
-用 W3C 的 EPUBCheck 5.4.0 验证测试输入。Visual Adjustments 和 Mathematics 样书无错误或警告。Basic Functionality 原版的导航文档报告两个 ARIA 属性校验错误，三款扩展均能打开原文件。自制大图样书补上必需的 `dcterms:modified` 元数据后无错误或警告。首轮大图测速使用补齐元数据前的同一份样书，章节和图片内容一致。 [EPUBCheck](https://www.w3.org/publishing/epubcheck/)
+用 W3C 的 EPUBCheck 5.4.0 验证测试输入。Visual Adjustments 和 Mathematics 样书无错误或警告。Basic Functionality 原版的导航文档报告两个 ARIA 属性校验错误，三款扩展均能打开原文件。自制大图样书加入必需的 `dcterms:modified` 元数据后无错误或警告。 [EPUBCheck](https://www.w3.org/publishing/epubcheck/)
 
 ### W3C EPUB 公开用例
 

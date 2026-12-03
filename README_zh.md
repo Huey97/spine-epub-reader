@@ -33,7 +33,7 @@
 
 ## 为什么选 Spine
 
-- **安装包不到 200 KiB，滚动接近页边时预读相邻章节。** 阅读器会短暂缓存体积较小的相邻章节。
+- **安装包约 200 KiB，滚动接近页边时预读相邻章节。** 阅读器会短暂缓存体积较小的相邻章节。
 - **照顾技术书排版。** 正文可直接选中和复制，汉字、假名与拉丁字母或数字交界处留出少许间距。宽代码和表格可在页内横向滚动。支持嵌入字体、注音搜索、日文竖排和 MathML 3，并保留公式的括号与分隔符。
 - **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，结果随章节处理陆续出现。打开结果时，正文会高亮匹配文字。可按印刷页码跳转、就地查脚注并返回原段落。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
 - **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
@@ -64,16 +64,15 @@
 
 | 阅读器 | 从 Quick Open 打开到首图解码完成 |
 | --- | ---: |
-| **Spine 0.5.1** | **347 ms** |
-| Spine 0.5.0 | 354 ms |
-| Zovo EPUB Viewer 0.2.7 | 674 ms |
-| Office Viewer 4.2.3 | 2,643 ms |
+| **Spine 0.5.2** | **322 ms** |
+| Zovo EPUB Viewer | 634 ms |
+| Office Viewer | 2,642 ms |
 
-连续测 10 次切章到插图解码完成，Spine 0.5.1 的中位数为 **100 ms**、P95 为 **134 ms**，0.5.0 分别为 117 ms、151 ms。桌面表格每个版本各取一轮，使用独立的 VS Code 配置。 [测试方法与复测数据](docs/testing.md#051-性能对照)
+连续测 10 次切章到插图解码完成，Spine 中位数为 **100 ms**，P95 为 **134 ms**。首图表格每款阅读器各测一轮，使用同一台机器上的独立 VS Code 配置。 [测试方法与结果](docs/testing.md#052-性能对照)
 
-三本较小的 DAISY 公开样书上，Zovo 首张封面解码更快。每本书打开五次，中位数为 Zovo **285–297 ms**、Spine **308–326 ms**、Office Viewer **677–679 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书对照)
+三本较小的 DAISY 公开样书中，Zovo 在两本上更快完成封面解码。每本书打开五次，中位数为 Zovo **285–316 ms**、Spine **301–322 ms**、Office Viewer **656–691 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书对照)
 
-同一本书的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **12.9 ms**。 [基准脚本](scripts/measure.mjs)
+同一本图文 EPUB 的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **13.4 ms**。 [基准脚本](scripts/measure.mjs)
 
 ## 阅读
 
@@ -105,7 +104,7 @@ EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩
 
 ## 与主流 VS Code EPUB 插件对照
 
-**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** 支持多种文档格式，也会记住 EPUB 阅读进度。Spine 按需加载章节。在上方的 74.3 MiB 样书实测中，Spine 用 347 毫秒显示首图，Office Viewer 用了 2,643 毫秒。
+**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** 支持多种文档格式，也会记住 EPUB 阅读进度。Spine 按需加载章节，上方图文样书的首图测试中更早完成解码。
 
 **[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** 支持分页、滚动、宽屏双栏、脚注预览和键盘切换搜索结果。Spine 保留原书 CSS、嵌入字体和内联 SVG，也能把基础单页固定版式缩放到编辑器宽度。
 
