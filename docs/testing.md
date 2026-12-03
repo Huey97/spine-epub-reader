@@ -51,6 +51,30 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 
 两款扩展都显示了同一技术样书的中文、插图、代码块和表格，并保留了原书的斜体样式。实测了在同一 VS Code 配置中由 Office Viewer 打开，再通过 **Reopen Editor With…** 切到 Spine。另测了同一书籍关闭、重开和重启 VS Code 后的段落恢复，以及书签的回跳和删除。
 
+## 0.5.3 性能对照
+
+在同一台 Linux x64 主机上使用 VS Code 1.106.3 和分开的用户配置，测试 Spine 0.5.3、Zovo 0.2.7 和 Office Viewer 4.2.3。使用同一生成器制作的 74.3 MiB EPUB 含 72 章，每章有一张 600 × 600 PNG。首图计时从 Quick Open 选中文件到第一张插图解码完成，每款阅读器测一次。Spine 的切章计时从点击「下一页」到目标章的图片解码完成，共切换 10 次。
+
+| 测量 | Spine 0.5.3 | Zovo EPUB Viewer | Office Viewer |
+| --- | ---: | ---: | ---: |
+| 大样书首图 | 356 ms | 673 ms | 2,555 ms |
+| 大样书切章中位数 | 100 ms | — | — |
+| 大样书切章 P95 | 134 ms | — | — |
+
+Office Viewer 的加载状态在 10,892 ms 时结束。首图解码和加载状态分别记录。横线表示该项未测。文件系统缓存自然保留，实际耗时会随书籍结构、硬件和缓存而变化。
+
+Node.js 24.22.3 的引擎基准对同一 EPUB 测了 12 轮。查询 `Chapter 1` 命中 11 个段落。首批结果的中位数为 0.2 ms，P95 为 1.1 ms。完整扫描的中位数为 12.5 ms，P95 为 21.7 ms。打开归档并准备首章的中位数为 10.1 ms，P95 为 36.0 ms。 [基准脚本](../scripts/measure.mjs)
+
+### DAISY 公开样书复测
+
+同一主机、VS Code 版本和扩展版本下复测 Basic Functionality 2.0.0、Visual Adjustments 2.0.0 和 Mathematics 1.1.1。每款阅读器对每本书各打开五次，轮换顺序，并在两次打开之间关闭标签页。下表记从 Quick Open 点选样书到封面解码的中位数。 [DAISY 样书](https://epubtest.org/test-books)
+
+| 公开样书 | Spine 0.5.3 | Zovo EPUB Viewer | Office Viewer |
+| --- | ---: | ---: | ---: |
+| Basic Functionality | 313 ms | 279 ms | 653 ms |
+| Visual Adjustments | 297 ms | 289 ms | 665 ms |
+| Mathematics | 314 ms | 296 ms | 661 ms |
+
 ## 0.5.2 性能对照
 
 在同一 Linux x64 主机、VS Code 1.106.3 上安装 Spine 0.5.2、Zovo 0.2.7 和 Office Viewer 4.2.3。各自使用独立配置，操作系统文件缓存自然保留。用同一生成器创建的图文 EPUB 为 74.3 MiB，共 72 章，每章包含一张 600 × 600 的 PNG。打开计时从 Quick Open 选中文件到 Webview 内首张图片解码完成。切章计时从点击「下一页」到目标章节图像解码完成，连续测 10 次。

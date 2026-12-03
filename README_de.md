@@ -33,14 +33,14 @@
 
 ## Warum Spine
 
-- **Rund 200 KiB zum Herunterladen.** Beim Scrollen bereitet Spine an den Seitenrändern die benachbarten Kapitel vor und hält dafür einen kleinen Puffer im Reader bereit.
+- **Rund 225 KiB zum Herunterladen.** Beim Scrollen bereitet Spine an den Seitenrändern die benachbarten Kapitel vor und hält dafür einen kleinen Puffer im Reader bereit.
 - **Originaltext kopieren und breite Beispiele lesen.** In chinesischem und japanischem Text schafft Spine etwas Abstand zu lateinischen Buchstaben und Ziffern. Breite Codeblöcke und Tabellen lassen sich innerhalb der Seite horizontal scrollen. Spine erhält eingebettete Schriften, durchsuchbare Ruby-Lesehilfen, japanischen Vertikalsatz und MathML-3-Formeln mitsamt Klammern und Trennzeichen.
 - **Kapitelübergreifend nachschlagen.** Mit Strg/Cmd+F durchsuchen Sie das Buch. Die Treffer erscheinen, sobald das jeweilige Kapitel durchsucht ist. Wählen Sie einen Treffer, um die Fundstelle im Buch hervorzuheben. Springen Sie über eine Seitenangabe der Druckausgabe zur passenden Stelle, öffnen Sie die Vorschau einer Fußnote oder kehren Sie zu Ihrem Absatz zurück. Strg/Cmd+Umschalt+F öffnet die Arbeitsbereichssuche von VS Code.
 - **Offline lesen.** Leseposition, Lesezeichen und Typografieeinstellungen bleiben auf dem Erweiterungshost. Spine erfasst keine Telemetriedaten.
 
 ## Installation
 
-Verwenden Sie **VS Code ab Version 1.106** mit einem Node.js-Erweiterungshost.
+Sie benötigen **VS Code ab Version 1.106** mit einem Node.js-Erweiterungshost. Installieren Sie Spine aus dem [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=spine-local.spine-epub-reader). Für eine manuelle Installation per VSIX folgen Sie den Schritten unten.
 
 1. Laden Sie `spine-epub-reader-*.vsix` von [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest) herunter.
 2. Führen Sie in der Befehlspalette **Erweiterungen: Aus VSIX installieren…** (**Extensions: Install from VSIX…**) aus und wählen Sie die Datei aus.
@@ -72,15 +72,15 @@ Für den Test verwendeten wir ein **74,3 MiB großes EPUB mit 72 bebilderten Kap
 
 | Reader | Zeit von Quick Open bis zur ersten dekodierten Abbildung |
 | --- | ---: |
-| **Spine 0.5.2** | **329 ms** |
-| Zovo EPUB Viewer | 559 ms |
-| Office Viewer | 2.619 ms |
+| **Spine 0.5.3** | **356 ms** |
+| Zovo EPUB Viewer | 673 ms |
+| Office Viewer | 2.555 ms |
 
-Bei 10 Kapitelwechseln dauerte der Wechsel bis zur abgeschlossenen Bilddekodierung in Spine **100 ms im Median und 133 ms am 95. Perzentil (P95)**. Die Zeit bis zur ersten Abbildung haben wir für jeden Reader einmal gemessen. Jeder Reader lief in einem eigenen VS-Code-Profil auf demselben Rechner. [Testaufbau und Ergebnisse](docs/testing.md#052-性能对照)
+Bei 10 Kapitelwechseln dauerte der Wechsel bis zur abgeschlossenen Bilddekodierung in Spine **100 ms im Median und 134 ms am 95. Perzentil (P95)**. Die Zeit bis zur ersten Abbildung haben wir für jeden Reader einmal gemessen. Jeder Reader lief in einem eigenen VS-Code-Profil auf demselben Rechner. [Testaufbau und Ergebnisse](docs/testing.md#053-性能对照)
 
-Bei allen drei kleinen DAISY-Testbüchern dekodierte Zovo das Cover am schnellsten. Wir öffneten jedes Buch fünfmal pro Reader. Die Mediane je Buch lagen bei **281–311 ms** für Zovo, **298–323 ms** für Spine und **624–707 ms** für Office Viewer. [Öffentliche Testbücher und Messwerte](docs/testing.md#daisy-公开样书对照)
+Bei allen drei kleinen DAISY-Testbüchern dekodierte Zovo das Cover am schnellsten. Wir öffneten jedes Buch fünfmal pro Reader. Die Mediane je Buch lagen bei **279–296 ms** für Zovo, **297–314 ms** für Spine und **653–665 ms** für Office Viewer. [Öffentliche Testbücher und Messwerte](docs/testing.md#daisy-公开样书复测)
 
-In einem separaten Node.js-Benchmark mit dem bebilderten EPUB haben wir über 12 Durchläufe die EPUB-Engine gemessen. Die erste Gruppe von Suchtreffern lag nach **0,2 ms im Median** vor. Die vollständige Suche dauerte **11,8 ms im Median**. [Benchmark-Skript](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+In einem separaten Node.js-Benchmark mit dem bebilderten EPUB haben wir über 12 Durchläufe die EPUB-Engine gemessen. Die erste Gruppe von Suchtreffern lag nach **0,2 ms im Median** vor. Die vollständige Suche dauerte **12,5 ms im Median**. [Benchmark-Skript](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Lesen
 

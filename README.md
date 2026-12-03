@@ -33,14 +33,14 @@
 
 ## Why Spine
 
-- **About 200 KiB to download, with chapter preloading.** As you scroll toward a page edge, Spine gets the adjacent chapters ready and keeps a small buffer in the reader.
+- **About 225 KiB to download, with chapter preloading.** As you scroll toward a page edge, Spine gets the adjacent chapters ready and keeps a small buffer in the reader.
 - **Select and copy the original text.** Spine adds a little visual space between Chinese or Japanese text and Latin letters or digits. Wide code and tables scroll within the page. Spine supports embedded fonts, searchable ruby, and vertical Japanese. MathML 3 formulas keep their brackets and separators.
 - **Look things up across chapters.** Press Ctrl/Cmd+F to search the book and see matches as each chapter is scanned. Open a result to highlight its text in the book. Jump to a printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F opens VS Code workspace search.
 - **Read offline.** Your reading position, bookmarks, and typography settings stay on the extension host. Spine collects no telemetry.
 
 ## Install
 
-You’ll need **VS Code 1.106 or later** with a Node.js extension host.
+You’ll need **VS Code 1.106 or later** with a Node.js extension host. Install Spine from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=spine-local.spine-epub-reader). To install a VSIX manually, follow the steps below.
 
 1. Download `spine-epub-reader-*.vsix` from [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest).
 2. Run **Extensions: Install from VSIX…** in the Command Palette and select the file.
@@ -72,15 +72,15 @@ We tested a **74.3 MiB EPUB with 72 illustrated chapters** on one Linux x64 mach
 
 | Reader | Quick Open to first decoded illustration |
 | --- | ---: |
-| **Spine 0.5.2** | **329 ms** |
-| Zovo EPUB Viewer | 559 ms |
-| Office Viewer | 2,619 ms |
+| **Spine 0.5.3** | **356 ms** |
+| Zovo EPUB Viewer | 673 ms |
+| Office Viewer | 2,555 ms |
 
-Across 10 chapter changes in Spine, the time from switching chapters to image decode was **100 ms at the median and 133 ms at the 95th percentile (P95)**. We ran the first-image test once per reader, using separate VS Code profiles on the same machine. [Test setup and results](docs/testing.md#052-性能对照)
+Across 10 chapter changes in Spine, the time from switching chapters to image decode was **100 ms at the median and 134 ms at the 95th percentile (P95)**. We ran the first-image test once per reader, using separate VS Code profiles on the same machine. [Test setup and results](docs/testing.md#053-性能对照)
 
-Zovo decoded the cover fastest on all three small DAISY test books. We opened each book five times per reader. Median times across the three books were **281–311 ms** for Zovo, **298–323 ms** for Spine, and **624–707 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
+Zovo decoded the cover fastest on all three small DAISY test books. We opened each book five times per reader. Median times across the three books were **279–296 ms** for Zovo, **297–314 ms** for Spine, and **653–665 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书复测)
 
-We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the EPUB engine returned the first batch of search results in **0.2 ms at the median** and finished the full scan in **11.8 ms at the median**. [Benchmark script](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the EPUB engine returned the first batch of search results in **0.2 ms at the median** and finished the full scan in **12.5 ms at the median**. [Benchmark script](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Reading
 

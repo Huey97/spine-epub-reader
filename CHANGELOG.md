@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- Open disk-backed EPUBs up to 1 GiB. Virtual files that must be read entirely into memory are limited to 160 MiB.
+- Document the 20 MiB per-chapter resource budget, including how it affects scans stored as one chapter.
+- Rewrite all six guides with the same features, shortcuts, benchmark methodology, and limitations in each language.
+- Fix bold reader comparison links and verify their rendering in VS Code’s guide preview.
+
 ## 0.5.2
 
 - Introduce a black turning-page icon on a warm white field.

@@ -33,14 +33,14 @@
 
 ## Pourquoi Spine
 
-- **Environ 200 Kio à télécharger et des chapitres préchargés au fil de la lecture.** Lorsque vous approchez du bord d’une page, Spine prépare les chapitres voisins et garde une petite quantité de contenu en mémoire dans le lecteur.
+- **Environ 225 Kio à télécharger et des chapitres préchargés au fil de la lecture.** Lorsque vous approchez du bord d’une page, Spine prépare les chapitres voisins et garde une petite quantité de contenu en mémoire dans le lecteur.
 - **Conçu pour les ouvrages techniques.** Sélectionnez et copiez le texte d’origine. Un léger espace visuel sépare les caractères chinois ou japonais des lettres latines et des chiffres. Les blocs de code et les tableaux trop larges défilent horizontalement dans la page. Spine prend en charge les polices intégrées, les annotations ruby avec recherche, le japonais en écriture verticale et les formules MathML 3, avec leurs délimiteurs et leurs séparateurs.
 - **Recherchez dans tout le livre.** Avec Ctrl/Cmd+F, les résultats s’affichent au fur et à mesure de la recherche dans les chapitres. Ouvrez un résultat pour surligner les mots correspondants dans le livre. Accédez à une page par son repère dans l’édition imprimée, affichez l’aperçu d’une note de bas de page ou revenez au paragraphe en cours. Ctrl/Cmd+Maj+F ouvre toujours la recherche dans l’espace de travail de VS Code.
 - **Lisez hors ligne et conservez vos données localement.** L’hôte d’extensions conserve la position de lecture, les signets et les réglages typographiques. Spine ne collecte aucune donnée de télémétrie.
 
 ## Installation
 
-Utilisez **VS Code 1.106 ou une version ultérieure** avec un hôte d’extensions Node.js.
+Utilisez **VS Code 1.106 ou une version ultérieure** avec un hôte d’extensions Node.js. Installez Spine depuis le [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=spine-local.spine-epub-reader). Pour une installation manuelle à partir d’un VSIX, suivez les étapes ci-dessous.
 
 1. Téléchargez `spine-epub-reader-*.vsix` depuis les [versions publiées sur GitHub](https://github.com/Huey97/spine-epub-reader/releases/latest).
 2. Dans la palette de commandes, lancez **Extensions : Installer à partir de VSIX…** et sélectionnez le fichier.
@@ -72,15 +72,15 @@ Mesures effectuées avec VS Code 1.106.3 sur une machine Linux x64, à partir d�
 
 | Lecteur | De l’ouverture rapide (Quick Open) au décodage de la première illustration |
 | --- | ---: |
-| **Spine 0.5.2** | **329 ms** |
-| Zovo EPUB Viewer | 559 ms |
-| Office Viewer | 2 619 ms |
+| **Spine 0.5.3** | **356 ms** |
+| Zovo EPUB Viewer | 673 ms |
+| Office Viewer | 2 555 ms |
 
-Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **100 ms en médiane et de 133 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](docs/testing.md#052-性能对照)
+Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **100 ms en médiane et de 134 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](docs/testing.md#053-性能对照)
 
-Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **281 à 311 ms** pour Zovo, de **298 à 323 ms** pour Spine et de **624 à 707 ms** pour Office Viewer. [Livres de test publics et mesures](docs/testing.md#daisy-公开样书对照)
+Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **279 à 296 ms** pour Zovo, de **297 à 314 ms** pour Spine et de **653 à 665 ms** pour Office Viewer. [Livres de test publics et mesures](docs/testing.md#daisy-公开样书复测)
 
-Lors d’un test distinct sous Node.js avec l’EPUB illustré, le premier lot de résultats de recherche est apparu en **0,2 ms en médiane** et la recherche intégrale a pris **11,8 ms en médiane** sur 12 exécutions. Ces mesures portent sur le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+Lors d’un test distinct sous Node.js avec l’EPUB illustré, le premier lot de résultats de recherche est apparu en **0,2 ms en médiane** et la recherche intégrale a pris **12,5 ms en médiane** sur 12 exécutions. Ces mesures portent sur le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Lecture
 

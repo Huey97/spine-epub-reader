@@ -33,14 +33,14 @@
 
 ## 为什么选 Spine
 
-- **安装包约 200 KiB，滚动到页边时预读相邻章节。** Spine 会提前准备前后章节，并在阅读器内保留少量缓存。
+- **安装包约 225 KiB，滚动到页边时预读相邻章节。** Spine 会提前准备前后章节，并在阅读器内保留少量缓存。
 - **技术书里的原文、代码和公式都好读。** 正文可选中并复制原文。中文或日文与拉丁字母、数字混排时，字形之间留出少许视觉间距。遇到宽代码块和表格，可在页内横向滚动。Spine 支持内嵌字体、可搜索的注音、日文竖排和 MathML 3，公式的括号与分隔符也会保留。
 - **边读边查，查完回到原段落。** 按 Ctrl/Cmd+F 搜全书，结果随章节扫描陆续出现，点开结果即可在正文中看到高亮。可以按印刷页码跳转或就地预览脚注。Ctrl/Cmd+Shift+F 仍用于搜索 VS Code 工作区。
 - **支持离线阅读。** 阅读进度、书签和排版设置保存在扩展宿主。Spine 不收集遥测数据。
 
 ## 安装
 
-需要带 Node.js 扩展宿主的 **VS Code 1.106 或更新版本**。
+需要带 Node.js 扩展宿主的 **VS Code 1.106 或更新版本**。可从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=spine-local.spine-epub-reader) 直接安装，也可以按下面的步骤手动安装 VSIX。
 
 1. 从 [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest) 下载 `spine-epub-reader-*.vsix`。
 2. 打开命令面板，运行 **扩展: 从 VSIX 安装…**（**Extensions: Install from VSIX…**），然后选择下载的文件。
@@ -72,15 +72,15 @@
 
 | 阅读器 | 从 Quick Open 打开到首图解码完成 |
 | --- | ---: |
-| **Spine 0.5.2** | **329 ms** |
-| Zovo EPUB Viewer | 559 ms |
-| Office Viewer | 2,619 ms |
+| **Spine 0.5.3** | **356 ms** |
+| Zovo EPUB Viewer | 673 ms |
+| Office Viewer | 2,555 ms |
 
-Spine 连续切换 10 次章节，从切章到插图解码完成，耗时中位数为 **100 ms**，第 95 百分位数（P95）为 **133 ms**。首图测试中，每款阅读器在同一台机器上的独立 VS Code 配置中各测一次。 [测试方法与结果](docs/testing.md#052-性能对照)
+Spine 连续切换 10 次章节，从切章到插图解码完成，耗时中位数为 **100 ms**，第 95 百分位数（P95）为 **134 ms**。首图测试中，每款阅读器在同一台机器上的独立 VS Code 配置中各测一次。 [测试方法与结果](docs/testing.md#053-性能对照)
 
-三本体积较小的 DAISY 公开样书中，Zovo 的封面解码都最快。每款阅读器对每本书各打开五次。三本书的耗时中位数范围为 Zovo **281–311 ms**、Spine **298–323 ms**、Office Viewer **624–707 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书对照)
+三本体积较小的 DAISY 公开样书中，Zovo 的封面解码都最快。每款阅读器对每本书各打开五次。三本书的耗时中位数范围为 Zovo **279–296 ms**、Spine **297–314 ms**、Office Viewer **653–665 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书复测)
 
-我们还用同一本图文 EPUB 单独测了 12 轮 Node.js 引擎性能。首批搜索结果的耗时中位数为 **0.2 ms**，扫完全书的耗时中位数为 **11.8 ms**。 [基准脚本](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+我们还用同一本图文 EPUB 单独测了 12 轮 Node.js 引擎性能。首批搜索结果的耗时中位数为 **0.2 ms**，扫完全书的耗时中位数为 **12.5 ms**。 [基准脚本](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## 阅读
 
