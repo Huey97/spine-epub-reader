@@ -3,7 +3,7 @@
 <h1 align="center">Spine EPUB Reader</h1>
 
 <p align="center">
-  Lisez des EPUB techniques dans VS Code. Recherchez dans tout le livre, consultez les notes de bas de page sur place et reprenez au dernier paragraphe lu.
+  Lisez vos ouvrages techniques au format EPUB dans VS Code. Lancez une recherche dans tout le livre, consultez les notes de bas de page directement dans le texte et reprenez la lecture au dernier paragraphe lu.
 </p>
 
 <p align="center">
@@ -25,18 +25,18 @@
     <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
     <source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">
-    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png" width="896" alt="Spine dans VS Code avec la liste des chapitres et un exemple SQL du livre Database Field Notes">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png" width="896" alt="Spine affiche dans VS Code la liste des chapitres et un exemple SQL tiré de Database Field Notes">
   </picture>
 </p>
 
-<p align="center"><sub>Captures de VS Code en taille réelle · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">Dark Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">Voir la démo</a></sub></p>
+<p align="center"><sub>Captures de VS Code en taille originale · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">Dark Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">Voir la démo</a></sub></p>
 
 ## Pourquoi Spine
 
-- **Environ 200 Kio à télécharger, avec des chapitres préparés à mesure que vous défilez.** Spine prépare les chapitres voisins à l’approche du bord de la page et conserve une petite réserve dans le lecteur.
-- **Conçu pour les ouvrages techniques.** Sélectionnez et copiez le texte original. Un léger espace visuel sépare le texte chinois ou japonais des lettres latines et des chiffres. Le code et les tableaux larges défilent dans la page. Spine prend en charge les polices incorporées, la recherche dans les annotations ruby, le texte japonais vertical et les formules MathML 3 en conservant leurs délimiteurs et séparateurs.
-- **Recherchez d’un chapitre à l’autre.** Ctrl/Cmd+F affiche les résultats à mesure que les chapitres sont parcourus. Ouvrez un résultat pour mettre en surbrillance les mots correspondants dans le livre. Accédez à une page par son libellé imprimé, prévisualisez une note de bas de page ou revenez à votre paragraphe. Ctrl/Cmd+Maj+F reste le raccourci de recherche dans l’espace de travail de VS Code.
-- **Lisez hors ligne avec des données conservées localement.** La position de lecture, les signets et les réglages typographiques restent sur l’hôte d’extensions. Spine ne collecte aucune télémétrie.
+- **Environ 200 Kio à télécharger et des chapitres préchargés au fil de la lecture.** Lorsque vous approchez du bord d’une page, Spine prépare les chapitres voisins et garde une petite quantité de contenu en mémoire dans le lecteur.
+- **Conçu pour les ouvrages techniques.** Sélectionnez et copiez le texte d’origine. Un léger espace visuel sépare les caractères chinois ou japonais des lettres latines et des chiffres. Les blocs de code et les tableaux trop larges défilent horizontalement dans la page. Spine prend en charge les polices intégrées, les annotations ruby avec recherche, le japonais en écriture verticale et les formules MathML 3, avec leurs délimiteurs et leurs séparateurs.
+- **Recherchez dans tout le livre.** Avec Ctrl/Cmd+F, les résultats s’affichent au fur et à mesure de la recherche dans les chapitres. Ouvrez un résultat pour surligner les mots correspondants dans le livre. Accédez à une page par son repère dans l’édition imprimée, affichez l’aperçu d’une note de bas de page ou revenez au paragraphe en cours. Ctrl/Cmd+Maj+F ouvre toujours la recherche dans l’espace de travail de VS Code.
+- **Lisez hors ligne et conservez vos données localement.** L’hôte d’extensions conserve la position de lecture, les signets et les réglages typographiques. Spine ne collecte aucune donnée de télémétrie.
 
 ## Installation
 
@@ -46,9 +46,9 @@ Utilisez **VS Code 1.106 ou une version ultérieure** avec un hôte d’extensio
 2. Dans la palette de commandes, lancez **Extensions : Installer à partir de VSIX…** et sélectionnez le fichier.
 3. Ouvrez un fichier `.epub` depuis l’Explorateur ou lancez **Spine EPUB Reader : Ouvrir un EPUB…**.
 
-Après l’installation, **Spine EPUB Reader : Ouvrir le guide** affiche ce guide dans la langue d’affichage de VS Code. Le guide est disponible en anglais, chinois simplifié, japonais, coréen, français et allemand.
+Une fois l’extension installée, la commande **Spine EPUB Reader : Ouvrir le guide** affiche ce document dans la langue d’affichage de VS Code. Vous pouvez le consulter en anglais, en chinois simplifié, en japonais, en coréen, en français et en allemand.
 
-Si une autre extension est votre lecteur EPUB par défaut, choisissez **Ouvrir avec Spine EPUB Reader** dans l’Explorateur ou **Rouvrir l’éditeur avec… → Spine EPUB Reader** dans un onglet déjà ouvert. Pour faire de Spine votre lecteur par défaut, ajoutez ce bloc aux paramètres de VS Code.
+Si une autre extension ouvre les EPUB par défaut, choisissez **Ouvrir avec Spine EPUB Reader** dans l’Explorateur ou **Rouvrir l’éditeur avec… → Spine EPUB Reader** depuis l’onglet du livre. Pour ouvrir les EPUB avec Spine par défaut, ajoutez ce bloc aux paramètres de VS Code.
 
 ```json
 {
@@ -58,17 +58,17 @@ Si une autre extension est votre lecteur EPUB par défaut, choisissez **Ouvrir a
 }
 ```
 
-## Langues de lecture
+## Langues et systèmes d’écriture
 
-- **Chinois, japonais et coréen.** Lisez le chinois simplifié ou traditionnel, le coréen et le japonais horizontal ou vertical avec annotations ruby. Dans les passages chinois ou japonais qui mêlent plusieurs écritures, un léger espace visuel sépare les lettres latines et les chiffres du reste du texte.
+- **Chinois, japonais et coréen.** Lisez des textes en chinois simplifié ou traditionnel, en coréen et en japonais. Le japonais peut s’afficher à l’horizontale ou à la verticale, avec les annotations ruby. Dans un passage en chinois ou en japonais, un léger espace visuel sépare les lettres latines et les chiffres du reste du texte.
 - **Écritures latine, cyrillique et grecque.** Testées avec l’anglais, le français, l’allemand, l’espagnol, le portugais, le vietnamien, le turc, le gallois, le maori, le swahili, le russe, l’ukrainien et le grec.
 - **Écritures de droite à gauche et autres systèmes d’écriture.** Testés avec l’arabe, l’hébreu, le persan et l’ourdou, ainsi qu’avec les écritures utilisées pour le bengali, le hindi, le népalais, le tamoul, le thaï, le lao, le khmer, le birman, l’amharique, le géorgien, l’arménien, le cherokee et l’inuktitut.
 
-La recherche et la copie préservent les caractères d’origine. Spine utilise les polices incorporées dans l’EPUB ou disponibles sur votre système. Les commandes du lecteur sont disponibles en anglais et en chinois simplifié. [Langues couvertes et tests des polices](docs/testing.md#多语言正文)
+La recherche et la copie conservent les caractères d’origine. Spine utilise les polices intégrées à l’EPUB ou disponibles sur votre système. L’interface du lecteur est disponible en anglais et en chinois simplifié. [Couverture linguistique et tests des polices](docs/testing.md#多语言正文)
 
 ## Mesures de performance
 
-Mesures dans VS Code 1.106.3 sur une machine Linux x64 avec un **EPUB de 74,3 Mio comprenant 72 chapitres illustrés**.
+Mesures effectuées avec VS Code 1.106.3 sur une machine Linux x64, à partir d’un **EPUB de 74,3 Mio contenant 72 chapitres illustrés**.
 
 | Lecteur | De l’ouverture rapide (Quick Open) au décodage de la première illustration |
 | --- | ---: |
@@ -76,73 +76,73 @@ Mesures dans VS Code 1.106.3 sur une machine Linux x64 avec un **EPUB de 74,3 Mi
 | Zovo EPUB Viewer | 559 ms |
 | Office Viewer | 2 619 ms |
 
-Sur 10 changements de chapitre, Spine a pris **100 ms en médiane et 133 ms au P95**, décodage des images compris. Ces mesures sur ordinateur ont été obtenues en une seule exécution, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](docs/testing.md#052-性能对照)
+Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **100 ms en médiane et de 133 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](docs/testing.md#052-性能对照)
 
-Zovo a été le plus rapide sur les trois petits livres de test DAISY. Sur cinq ouvertures par livre, les temps médians d’affichage de la couverture étaient de **281–311 ms** pour Zovo, **298–323 ms** pour Spine et **624–707 ms** pour Office Viewer. [Livres de test publics et mesures](docs/testing.md#daisy-公开样书对照)
+Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **281 à 311 ms** pour Zovo, de **298 à 323 ms** pour Spine et de **624 à 707 ms** pour Office Viewer. [Livres de test publics et mesures](docs/testing.md#daisy-公开样书对照)
 
-Lors d’un test distinct sous Node.js sur l’EPUB illustré, le premier lot de résultats de recherche est arrivé en **0,2 ms en médiane** et le parcours complet s’est terminé en **11,8 ms en médiane** sur 12 exécutions. Ces durées mesurent le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+Lors d’un test distinct sous Node.js avec l’EPUB illustré, le premier lot de résultats de recherche est apparu en **0,2 ms en médiane** et la recherche intégrale a pris **11,8 ms en médiane** sur 12 exécutions. Ces mesures portent sur le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Lecture
 
-- **Repérez-vous dans le livre.** Si la table des matières (Contents) est fermée au départ, la liste des chapitres et le menu des pages imprimées sont construits à sa première ouverture. Filtrez les longues tables des matières tout en conservant les titres parents. Les numéros de page imprimés répétés reçoivent des libellés distincts. Suivre une référence vers un exemple replié l’ouvre directement au passage visé.
-- **Libérez de la place dans un volet d’éditeur.** Si le volet est étroit, fermez le panneau latéral avec son bouton de fermeture ou cliquez de nouveau dans la page.
-- **Vérifiez un détail et poursuivez votre lecture.** Ouvrez les notes de bas de page signalées et suivez les notes imbriquées au même endroit. Enregistrez jusqu’à 100 signets par livre, copiez-les en Markdown regroupés par chapitre et reprenez au dernier paragraphe d’une session à l’autre.
-- **Gardez votre place lorsque vous redimensionnez l’éditeur.** Dans un éditeur agrandi en hauteur, vous pouvez atteindre la fin du chapitre avant que le paragraphe en cours remonte en haut. Spine garde ce paragraphe en mémoire pour le prochain redimensionnement ou rechargement de l’onglet.
-- **Reprenez votre recherche.** Lorsque VS Code recharge l’onglet EPUB ouvert, le champ de recherche conserve votre requête. Une recherche déjà lancée reprend quand le panneau **Search** est visible.
-- **Examinez les illustrations dans un volet d’éditeur.** Choisissez **Enlarge** à côté d’une image matricielle incorporée pour afficher sa légende et zoomer. Utilisez **Background** pour passer d’un fond clair à un fond sombre pour les schémas transparents. Accédez à la vue de l’image avec Tab, déplacez-la avec les touches fléchées, puis revenez à la page avec Échap.
-- **Réglez la typographie.** Conservez la typographie du livre ou choisissez une police avec ou sans empattement, ou une police installée, dans **Appearance → Text font**. Le thème, la taille du texte et l’interligne se règlent indépendamment.
-- **Utilisez un fond qui favorise la lisibilité.** Les thèmes Light et Sepia appliquent leurs couleurs de texte et de lien aux légendes peu contrastées, tout en préservant la typographie du livre.
-- **Lisez les passages sur fond dégradé en mode sombre.** Le thème Dark et les thèmes à contraste élevé gardent le texte et les liens lisibles sur les dégradés de l’éditeur du livre. Les dégradés réservés aux images, les images incorporées et les pages à mise en page fixe conservent leur style.
+- **Repérez-vous dans le livre.** Si la table des matières (Contents) est fermée au départ, Spine crée la liste des chapitres et le menu des pages imprimées à sa première ouverture. Filtrez les tables des matières longues en gardant les titres de niveau supérieur. Les numéros de page imprimés qui se répètent sont distingués par leur libellé. Si un lien pointe vers un exemple replié, Spine le déplie et affiche le passage visé.
+- **Faites de la place dans un éditeur fractionné.** Dans un volet étroit, fermez la barre latérale à l’aide de son bouton de fermeture ou en cliquant dans la page.
+- **Consultez une note et poursuivez votre lecture.** Ouvrez les notes de bas de page signalées et suivez les renvois vers d’autres notes directement dans le texte. Enregistrez jusqu’à 100 signets par livre et copiez-les en Markdown, regroupés par chapitre. À la prochaine session, reprenez au dernier paragraphe lu.
+- **Gardez votre place quand vous redimensionnez l’éditeur.** Si vous agrandissez l’éditeur en hauteur, vous pouvez atteindre la fin du chapitre avant que le paragraphe en cours n’arrive en haut du volet. Spine mémorise ce paragraphe pour le prochain redimensionnement ou rechargement de l’onglet.
+- **Retrouvez votre recherche.** Quand VS Code recharge l’onglet EPUB ouvert, votre requête reste dans le champ de recherche. Une recherche déjà lancée reprend dès que le panneau **Search** s’affiche.
+- **Examinez une illustration dans un éditeur fractionné.** Sélectionnez **Enlarge** à côté d’une image bitmap intégrée pour voir sa légende et l’agrandir. Pour un schéma transparent, choisissez un fond clair ou sombre avec **Background**. Placez le focus sur la vue de l’image avec Tab, déplacez-vous dans l’image à l’aide des flèches, puis appuyez sur Échap pour revenir à la page.
+- **Réglez la typographie.** Conservez la mise en forme du livre ou utilisez **Appearance → Text font** pour choisir une police avec empattement, sans empattement ou déjà installée. Réglez séparément le thème, la taille du texte et l’interligne.
+- **Choisissez un fond confortable pour la lecture.** Les thèmes Light et Sepia appliquent leurs propres couleurs de texte et de lien aux légendes peu contrastées, tout en préservant la typographie du livre.
+- **Lisez les passages sur fond dégradé en mode sombre.** Le thème Dark et les thèmes à contraste élevé préservent la lisibilité du texte et des liens sur les dégradés définis par l’éditeur du livre. Les dégradés propres aux images, les images intégrées et les pages à mise en page fixe gardent leur style d’origine.
 
 | Action | Raccourci |
 | --- | --- |
-| Rechercher du texte dans le livre | **Ctrl+F** ou **Cmd+F**. Le texte sélectionné dans la page ou dans une note de bas de page remplit le champ de recherche. |
-| Parcourir les résultats depuis le champ de recherche | **Entrée** ou **Maj+Entrée** une fois les résultats affichés |
-| Page précédente ou suivante | Continuez à défiler après le haut ou le bas de la page, ou appuyez sur **←** ou **→** lorsque le texte a le focus |
-| Lire au clavier | **Page suivante** ou **Espace** pour descendre. **Page précédente** ou **Maj+Espace** pour remonter. Appuyez de nouveau au bord de la page pour continuer. |
-| Fermer l’illustration, la note, le panneau d’apparence ou le panneau latéral actif | **Échap** |
+| Rechercher du texte dans le livre | **Ctrl+F** ou **Cmd+F**. Le champ de recherche reprend la sélection de texte dans la page ou dans une note de bas de page. |
+| Parcourir les résultats depuis le champ de recherche | **Entrée** ou **Maj+Entrée** quand les résultats s’affichent |
+| Passer à la page précédente ou suivante | Poursuivez le défilement au-delà du haut ou du bas de la page, ou appuyez sur **←** ou **→** si le focus est dans le texte |
+| Faire défiler au clavier | **Page suivante** ou **Espace** pour descendre. **Page précédente** ou **Maj+Espace** pour remonter. Au bord de la page, appuyez une nouvelle fois pour continuer. |
+| Fermer l’illustration, la note de bas de page, le panneau d’apparence ou la barre latérale en cours d’utilisation | **Échap** |
 
-Si l’EPUB répète un chapitre dans l’ordre de lecture, chaque occurrence dispose de sa propre progression et de ses propres signets. Les liens du livre ouvrent la première occurrence dans l’ordre de lecture principal.
+Si un chapitre figure plusieurs fois dans l’ordre de lecture de l’EPUB, Spine conserve la progression et les signets séparément pour chaque occurrence. Les liens du livre mènent à la première occurrence dans l’ordre de lecture principal.
 
-Spine lit d’abord l’index du livre et charge les chapitres et leurs ressources à la demande. Il prend en charge les **EPUB 2 et 3 sans DRM** jusqu’à **160 Mio**, avec des chapitres défilants et un zoom pour les mises en page fixes simples à une page. Le chargement des ressources incorporées est limité à **20 Mio** par chapitre. Au-delà de cette limite, les images sont remplacées par des espaces réservés. La pagination, l’affichage en double page, l’audio, la vidéo et les Media Overlays restent hors du périmètre actuel.
+Spine lit d’abord l’index du livre, puis charge les chapitres et leurs ressources à la demande. Il prend en charge les **EPUB 2 et 3 sans DRM** jusqu’à **160 Mio**. Vous pouvez faire défiler les chapitres et zoomer sur les mises en page fixes simples qui tiennent sur une seule page. Le chargement des ressources intégrées est limité à **20 Mio** par chapitre. Au-delà de ce seuil, Spine affiche un emplacement réservé à la place des images. La pagination, l’affichage en double page, l’audio, la vidéo et la synchronisation du texte et de l’audio (Media Overlays) ne sont pas pris en charge à ce jour.
 
-Spine prépare le chapitre adjacent à l’approche du bord de la page. Le défilement d’un seul geste sur le pavé tactile s’arrête sur la page qui vient de s’ouvrir. En défilant en sens inverse au-delà du bord, vous revenez à la fin de la page précédente. Si un chapitre ne se charge pas, réessayez depuis le volet de lecture ou passez à la page suivante.
+À l’approche du bord de la page, Spine prépare le chapitre voisin. Un geste de défilement continu dans le même sens sur le pavé tactile fait passer au plus un chapitre. Pour reprendre à la fin de la page précédente, franchissez le bord en défilant en sens inverse. En cas d’échec du chargement, réessayez depuis le volet de lecture ou passez à la page suivante.
 
-Les livres s’ouvrent en lecture seule. La progression, les signets et les préférences d’apparence restent sur l’hôte d’extensions de VS Code. Les scripts du livre et les contenus distants incorporés sont bloqués. Les liens externes HTTP et HTTPS s’ouvrent dans votre navigateur lorsque vous les activez. L’extension ne collecte aucune télémétrie.
+Les livres s’ouvrent en lecture seule. L’hôte d’extensions de VS Code conserve la progression, les signets et les préférences d’apparence. Spine bloque les scripts du livre et les contenus distants intégrés. Si vous activez un lien externe HTTP ou HTTPS, il s’ouvre dans votre navigateur. L’extension ne collecte aucune donnée de télémétrie.
 
 ## Comparaison avec d’autres lecteurs VS Code
 
-**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** ouvre de nombreux formats de document et mémorise la progression de lecture des EPUB. Spine charge les chapitres à la demande et a ouvert l’EPUB illustré plus rapidement lors du test de la première image ci-dessus.
+[**Office Viewer 4.2.3**](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office) ouvre de nombreux formats de documents et mémorise la progression de lecture dans les EPUB. Spine charge les chapitres à la demande et a décodé plus rapidement la première illustration de l’EPUB lors du test ci-dessus.
 
-**[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** propose des modes paginé, défilant et à deux colonnes, un aperçu des notes de bas de page et la navigation au clavier dans la recherche. Spine préserve le CSS de l’éditeur du livre, les polices incorporées et les SVG en ligne. Il adapte les mises en page fixes à une page à la taille de l’éditeur de code.
+[**Zovo EPUB Viewer**](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader) propose la lecture page par page, le défilement et l’affichage sur deux colonnes. Il permet de prévisualiser les notes de bas de page et de parcourir les résultats de recherche au clavier. Spine préserve les feuilles de style CSS du livre, les polices intégrées et les SVG en ligne. Il redimensionne les mises en page fixes d’une seule page pour les adapter à la taille du volet d’édition.
 
-**[VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread)** propose une bibliothèque, la pagination et un historique de lecture. Dans Spine, vous pouvez sélectionner le texte original, faire défiler le code et les tableaux larges dans la page et reprendre au dernier paragraphe lu.
+[**VSRead**](https://marketplace.visualstudio.com/items?itemName=vsread.vsread) propose une bibliothèque, une lecture page par page et un historique de lecture. Dans Spine, vous pouvez sélectionner le texte d’origine, faire défiler les blocs de code et les tableaux larges horizontalement dans la page, puis reprendre au dernier paragraphe lu.
 
-**[renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader)** offre un accès rapide au clavier, une bibliothèque et des réglages de police pour le lecteur. Spine ouvre les EPUB dans des onglets de l’éditeur VS Code, maintient la recherche dans l’espace de travail disponible et utilise les thèmes à contraste élevé de l’éditeur.
+[**renkun EPUB Reader**](https://marketplace.visualstudio.com/items?itemName=renkun.reader) offre un accès rapide au clavier, une bibliothèque et des réglages de police propres au lecteur. Spine ouvre les EPUB dans les onglets de VS Code. La recherche dans l’espace de travail reste accessible, et le lecteur utilise les thèmes à contraste élevé de l’éditeur.
 
-**[Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader)** propose le surlignage, la prise de notes, des outils pour les images et la lecture à voix haute. Spine permet de retrouver des références techniques grâce à la recherche progressive dans le livre et aux liens vers les numéros de page imprimés.
+[**Book Reader**](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) propose le surlignage, la prise de notes, des outils pour les images et la lecture à voix haute. Dans Spine, retrouvez une référence technique en consultant les résultats au fur et à mesure de la recherche ou en suivant un lien vers la page correspondante dans l’édition imprimée.
 
-**[PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader)** propose une bibliothèque pour l’espace de travail et exporte les annotations et les signets en Markdown. Spine affiche les résultats de recherche dans le livre au fil du parcours et copie les signets en Markdown en les regroupant par chapitre.
+[**PDF & EPUB Book Reader**](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) propose une bibliothèque au sein de l’espace de travail et exporte les annotations et les signets en Markdown. Spine affiche les résultats à mesure que la recherche avance dans le livre et copie les signets en Markdown en les regroupant par chapitre.
 
 ### Comparaison avec les lecteurs de bureau
 
-**[calibre](https://manual.calibre-ebook.com/viewer.html)** organise une bibliothèque et propose des modes paginé et défilant, le surlignage et la lecture à voix haute. Spine permet de lire un EPUB technique à côté de votre code avec les raccourcis habituels de l’éditeur.
+[**calibre**](https://manual.calibre-ebook.com/viewer.html) permet de gérer une bibliothèque, de lire page par page ou en défilement continu, de surligner du texte et de lancer la lecture à voix haute. Avec Spine, lisez un ouvrage technique au format EPUB à côté de votre code en gardant vos raccourcis habituels.
 
-**[Thorium Reader](https://www.edrlab.org/software/thorium-reader/)** propose une lecture accessible des EPUB, des Media Overlays, des annotations et des catalogues de bibliothèques. Spine garde l’EPUB local ouvert dans un onglet de l’éditeur et mémorise votre paragraphe pendant que vous passez au code ou au terminal.
+[**Thorium Reader**](https://www.edrlab.org/software/thorium-reader/) propose une lecture accessible des EPUB, la synchronisation du texte et de l’audio (Media Overlays), les annotations et les catalogues de bibliothèques. Spine garde le fichier EPUB local ouvert dans un onglet de l’éditeur et mémorise votre paragraphe quand vous passez au code ou au terminal.
 
-**[Foliate](https://github.com/johnfactotum/foliate/releases)** propose une typographie soignée, la pagination par gestes, des annotations et la lecture à voix haute. Spine garde le code et les tableaux larges dans l’éditeur, prévisualise les notes de bas de page sur place et copie les signets regroupés par chapitre.
+[**Foliate**](https://github.com/johnfactotum/foliate/releases) propose une typographie soignée, des gestes pour tourner les pages, des annotations et la lecture à voix haute. Spine affiche le code et les tableaux larges dans l’éditeur, ouvre l’aperçu des notes de bas de page dans le texte et copie les signets regroupés par chapitre.
 
-[Sources du comparatif, problèmes signalés et notes d’implémentation](docs/research.md)
+[Sources du comparatif, problèmes signalés et notes de mise en œuvre](docs/research.md)
 
-Sur quatre tests EPUB sélectionnés du W3C, Spine et Office Viewer ont affiché les formules MathML, des SVG incorporés, des polices WOFF2 et une image fournie par une URL de données. Zovo a réussi les tests MathML et URL de données. [Cas de test et observations](docs/testing.md#w3c-epub-公开用例)
+Dans quatre cas choisis dans la suite de tests EPUB du W3C, Spine et Office Viewer ont affiché des formules MathML, des SVG intégrés, des polices WOFF2 et une image dont la source était une URL de données. Zovo a réussi les cas de test MathML et URL de données. [Cas de test et observations](docs/testing.md#w3c-epub-公开用例)
 
 ## Retours et contributions
 
-Aidez-nous à faire de Spine le meilleur moyen de lire des EPUB dans VS Code. Dites-nous ce qui fonctionne, signalez ce qui vous gêne, proposez une fonctionnalité ou envoyez une pull request. Une capture d’écran, des étapes de reproduction ou un petit EPUB que vous pouvez partager nous aident à transformer votre retour en test. [Donner votre avis](https://github.com/Huey97/spine-epub-reader/issues/new/choose) · [Contribuer](#développement)
+Aidez-nous à faire de Spine le lecteur EPUB de référence dans VS Code. Dites-nous ce qui vous plaît, signalez un problème, suggérez une fonctionnalité ou ouvrez une pull request. Une capture d’écran, les étapes pour reproduire le problème ou un petit fichier EPUB que vous pouvez partager nous aident à faire de votre retour un cas de test. [Donner votre avis](https://github.com/Huey97/spine-epub-reader/issues/new/choose) · [Contribuer](#développement)
 
 ## Développement
 
-Installez Node.js **22.2 ou une version ultérieure** pour compiler ou empaqueter l’extension.
+La compilation et la création du paquet d’installation nécessitent Node.js **22.2 ou une version ultérieure**.
 
 ```sh
 npm ci
@@ -152,12 +152,12 @@ code --extensionDevelopmentPath="$PWD"
 
 Exécutez `npm run package` pour créer un VSIX dans `release/`.
 
-Exécutez `npm test` pour tester l’analyseur EPUB et l’hôte d’extensions. Pour les tests de la Webview, exécutez `npx playwright-core install chromium`, puis `npm run test:ui`.
+Lancez `npm test` pour tester l’analyseur EPUB et l’hôte d’extensions. Pour tester la Webview, installez Chromium avec `npx playwright-core install chromium`, puis lancez `npm run test:ui`.
 
 - [Tests et mesures de performance](docs/testing.md)
 - [Comparatif des lecteurs EPUB](docs/research.md)
 - [Publication sur le Marketplace](docs/publishing.md)
 
-Les petits EPUB générés avec `test/fixtures.mjs` aident à reproduire les problèmes liés aux styles des éditeurs de livres.
+Les petits fichiers EPUB générés avec `test/fixtures.mjs` aident à reproduire les problèmes de mise en forme liés aux styles intégrés par les éditeurs.
 
 [Licence MIT](https://github.com/Huey97/spine-epub-reader/blob/main/LICENSE) · [Mentions relatives aux composants tiers](THIRD_PARTY_NOTICES.md)

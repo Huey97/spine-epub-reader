@@ -168,6 +168,10 @@ test("Open Guide previews the packaged manual in each VS Code display language",
       ["fr", "Ouvrir le guide", "Pourquoi Spine"],
       ["de", "Leitfaden öffnen", "Warum Spine"],
     ];
+    const comparedReaders = [
+      "Office Viewer 4.2.3", "Zovo EPUB Viewer", "VSRead", "renkun EPUB Reader", "Book Reader",
+      "PDF & EPUB Book Reader", "calibre", "Thorium Reader", "Foliate",
+    ];
     for (const [locale, title, section] of cases) {
       const user = join(isolate.user, "guide-" + locale);
       await mkdir(join(user, "User"), { recursive: true });
@@ -193,11 +197,18 @@ test("Open Guide previews the packaged manual in each VS Code display language",
       try {
         await command(page, title);
         try {
-          await waitFor(async () => {
+          const preview = await waitFor(async () => {
             for (const frame of page.frames()) {
-              if (await frame.getByRole("heading", { name: section, exact: true }).count().catch(() => 0)) return true;
+              if (await frame.getByRole("heading", { name: section, exact: true }).count().catch(() => 0)) return frame;
             }
           }, `The ${locale} guide did not open in the Markdown preview`, 10_000);
+          assert.deepEqual(await preview.locator("p a > strong").allTextContents(), comparedReaders, locale);
+          const prose = await preview.locator("body").evaluate((body) => {
+            const copy = body.cloneNode(true);
+            for (const code of copy.querySelectorAll("code")) code.remove();
+            return copy.textContent;
+          });
+          assert.doesNotMatch(prose, /\*\*/, `Raw emphasis delimiters in the ${locale} guide`);
           t.diagnostic(`Verified ${locale} guide`);
         } catch (error) {
           t.diagnostic(JSON.stringify({
