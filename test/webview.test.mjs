@@ -49,7 +49,9 @@ before(async () => {
     '<pre><code><span id="sample-code">git diff --stat</span></code></pre>' +
     '<p class="caption"');
   contrast["OPS/Styles/main.css"] += '#dim-summary {opacity:.5!important}';
-  contrast[paths.fixed] = contrast[paths.fixed].replace("top:80px", "top:80px;opacity:.3;color:#263331");
+  contrast[paths.fixed] = contrast[paths.fixed]
+    .replace("top:80px", "top:80px;opacity:.3;color:#263331")
+    .replace("</head>", "<style>body {background-color:#245b56;color:#e8e4cc}</style></head>");
   contrastBook = await Epub.open(await fixtureBytes(contrast), "contrast-fixture");
   server = createServer((req, res) => {
     if (req.url === "/reader.js") {
@@ -328,6 +330,13 @@ test("VS Code high contrast restores dimmed text and preserves book artwork and 
     const { color, opacity } = getComputedStyle(node);
     return { color, opacity };
   }), { color: "rgb(38, 51, 49)", opacity: "0.3" });
+  for (const hostTheme of ["vscode-high-contrast", "vscode-high-contrast-light"]) {
+    await selectVSCodeTheme(hostTheme);
+    assert.deepEqual(await text.locator("body").evaluate((node) => {
+      const { backgroundColor, color } = getComputedStyle(node);
+      return [backgroundColor, color];
+    }), ["rgb(36, 91, 86)", "rgb(232, 228, 204)"]);
+  }
 });
 
 test("Reading fonts follow passage language and keep highlighted technical text monospaced", async (t) => {

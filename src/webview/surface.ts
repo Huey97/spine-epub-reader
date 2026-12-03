@@ -164,6 +164,8 @@ html, body { margin: 0; }
   height: var(--spine-height) !important;
   zoom: var(--spine-zoom, 1);
   overflow: hidden;
+}
+:where(:root[data-spine-fixed] body) {
   background-color: white;
   color: black;
   color-scheme: light;
