@@ -204,6 +204,7 @@ button:disabled { opacity: .45; }
   border: 1px solid var(--rule);
   border-radius: 6px;
 }
+#retry-chapter { margin-block-start: 8px; border-color: var(--rule); }
 .reading-footer {
   position: relative;
   display: grid;

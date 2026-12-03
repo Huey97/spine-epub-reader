@@ -94,6 +94,8 @@ async function browserReader(t, options = {}) {
       response = options.error ? { type: "error", code: options.error } : {
         type: "book", book: options.bookInfo ?? currentBook.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks,
       };
+    } else if (message.type === "chapter" && options.chapterFailures?.delete(message.path)) {
+      response = { type: "error", code: "chapter", id: message.id };
     } else if (message.type === "chapter" || message.type === "footnote") {
       const delay = message.type === "footnote" ? options.noteDelay : message.path === paths.second && options.delay;
       if (delay) {
@@ -827,10 +829,25 @@ test("Rapid navigation discards stale chapter responses and fits fixed pages", a
   assert.deepEqual(state.errors, []);
 });
 
+test("A failed chapter can be retried from the reading pane", async (t) => {
+  const { page, text, state } = await browserReader(t, { chapterFailures: new Set([paths.second]) });
+  await page.locator("#next").click();
+  const retry = page.getByRole("button", { name: "Retry chapter" });
+  await retry.waitFor();
+  assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
+  assert.equal(await page.locator("#previous").isEnabled(), true);
+  await retry.press("Enter");
+  await text.locator("#examples").waitFor();
+  assert.equal(await retry.isVisible(), false);
+  assert.equal(state.messages.filter(({ type, path }) => type === "chapter" && path === paths.second).length, 2);
+  assert.deepEqual(state.errors, []);
+});
+
 test("Damaged files show a clear error and end the loading state", async (t) => {
   const { page, state } = await browserReader(t, { error: "invalidBook", chinese: true });
   await page.getByText("文件已损坏，或无法识别为 EPUB。").waitFor();
   assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
   assert.equal(await page.locator("#chapter").isVisible(), false);
+  assert.equal(await page.locator("#retry-chapter").isVisible(), false);
   assert.deepEqual(state.errors, []);
 });

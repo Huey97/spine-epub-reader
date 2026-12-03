@@ -107,7 +107,10 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       </div>
     </aside>
     <main id="stage" class="stage" aria-label="${t("readingArea")}" aria-busy="true">
-      <div id="message" role="status">${t("loading")}</div>
+      <div id="message">
+        <div id="message-text" role="status">${t("loading")}</div>
+        <button id="retry-chapter" type="button" hidden>${t("retryChapter")}</button>
+      </div>
       <iframe id="chapter" title="${t("readingArea")}" sandbox="allow-same-origin" hidden></iframe>
     </main>
   </div>

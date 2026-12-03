@@ -65,6 +65,8 @@ If the EPUB repeats a chapter in its reading order, each occurrence has its own 
 
 Spine reads the book index first and loads chapters with their assets on demand. It supports **DRM-free EPUB 2 and 3** up to **160 MiB**, with scrolling chapters and zoom for basic single-page fixed layouts. Pagination, spreads, audio, video, and media overlays are outside the current scope.
 
+If a chapter cannot load, retry it from the reading pane or continue to the next chapter.
+
 Books open read-only. Progress, bookmarks, and appearance preferences stay with the VS Code extension host. Book scripts and remote embeds are blocked. External HTTP and HTTPS links open in your browser when activated. The extension has no telemetry.
 
 ## Development

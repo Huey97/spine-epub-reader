@@ -21,6 +21,8 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const frame = byId<HTMLIFrameElement>("chapter");
 const stage = byId("stage");
 const message = byId("message");
+const messageText = byId("message-text");
+const retryChapter = byId<HTMLButtonElement>("retry-chapter");
 const sidebar = byId("sidebar");
 const toc = byId("toc");
 const tocFilter = byId<HTMLInputElement>("toc-filter");
@@ -56,7 +58,7 @@ let prefs = defaults;
 let sidebarMode: Sidebar = saved?.sidebar === "contents" || saved?.sidebar === "search" || saved?.sidebar === "bookmarks" || saved?.sidebar === "closed"
   ? saved.sidebar
   : narrow.matches ? "closed" : "contents";
-let display: Target | undefined;
+let display: Destination | undefined;
 let requested: Destination | undefined;
 let requestId = 0;
 let searchId = 0;
@@ -301,7 +303,8 @@ function loadChapter(destination: Destination, replace = false): void {
   if (!requested) savePosition(true);
   requested = destination;
   stage.setAttribute("aria-busy", "true");
-  message.textContent = t("chapterLoading");
+  messageText.textContent = t("chapterLoading");
+  retryChapter.hidden = true;
   message.hidden = !frame.hidden;
   updateNavigation();
   const id = ++requestId;
@@ -311,6 +314,10 @@ function loadChapter(destination: Destination, replace = false): void {
   const { path, occurrence } = destination;
   vscode.postMessage(occurrence === undefined ? { type: "chapter", path, id } : { type: "chapter", path, occurrence, id });
 }
+
+retryChapter.addEventListener("click", () => {
+  if (!requested && display) loadChapter({ ...display, focus: true }, true);
+});
 
 function rememberPosition(): void {
   const previous = !requested && capturePosition();
@@ -606,11 +613,14 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         searching = false;
         searchStatus.textContent = detail;
       } else if (data.id === undefined || (data.code === "chapter" && data.id === requestId)) {
+        const canRetry = data.code === "chapter" && requested !== undefined;
         if (requested) display = requested;
         requested = undefined;
         frame.hidden = true;
-        message.textContent = detail;
+        messageText.textContent = detail;
         message.hidden = false;
+        retryChapter.hidden = !canRetry;
+        if (canRetry && display?.focus) retryChapter.focus();
         stage.setAttribute("aria-busy", "false");
         if (display) updateToc(display);
         if (book) updateNavigation();

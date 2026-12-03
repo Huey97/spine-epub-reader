@@ -51,6 +51,7 @@ export const labels = {
   back: ["Back to reading position", "返回上一个阅读位置"],
   loading: ["Opening EPUB…", "正在打开 EPUB…"],
   chapterLoading: ["Loading chapter…", "正在加载章节…"],
+  retryChapter: ["Retry chapter", "重试加载本章"],
   supplemental: ["Supplemental section", "补充章节"],
   readingArea: ["Book text", "书籍正文"],
   unavailableImage: ["Illustration unavailable", "插图无法加载"],
