@@ -426,6 +426,43 @@ test("An installed font can be chosen without losing book styles or the current 
   assert.ok(Math.abs(defaultSpacing - 1.6) < 0.001);
 });
 
+test("Reading fonts override inline prose and keep technical and illustrated type", async (t) => {
+  const entries = testEntries({
+    extra: '<p><q id="quote">Quoted passage</q> <em id="emphasis">Emphasis</em> ' +
+      '<a id="font-link" href="#start" style="font-family:serif!important">Link</a> ' +
+      '<code id="font-code" style="font-family:monospace!important"><em id="font-code-em">code</em></code> ' +
+      '<kbd id="font-kbd">Enter</kbd> <samp id="font-samp">Output</samp></p>' +
+      '<div role="img"><span id="font-plate" style="font-family:serif!important">Illustrated text</span></div>' +
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">' +
+      '<text id="font-svg" y="20" font-family="serif">Diagram</text></svg>' +
+      '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi id="font-math">x</mi></math>',
+  });
+  entries["OPS/Styles/main.css"] += '@layer book { #quote { font-family:serif!important } }' +
+    '#emphasis { font-family:serif!important }';
+  const publication = await Epub.open(await fixtureBytes(entries), "inline typography");
+  t.after(() => publication.dispose());
+  const { page, text } = await browserReader(t, { book: publication });
+  const styles = (ids) => text.locator("#quote").evaluate((quote, ids) =>
+    ids.map((id) => getComputedStyle(quote.ownerDocument.getElementById(id)).fontFamily), ids);
+  const prose = ["quote", "emphasis", "font-link"];
+  const retained = ["font-code-em", "font-kbd", "font-samp", "font-plate", "font-svg", "font-math"];
+  assert.deepEqual(await styles(prose), ["serif", "serif", "serif"]);
+  const original = await styles(retained);
+
+  await page.locator("#appearance-button").click();
+  for (const [value, family] of [["serif", /^Charter/], ["sans", /^system-ui/], ["custom", /^"DejaVu Sans Mono"/]]) {
+    await page.locator("#font").selectOption(value);
+    if (value === "custom") {
+      await page.locator("#font-family").fill("DejaVu Sans Mono");
+      await page.locator("#font-family").press("Enter");
+    }
+    for (const actual of await styles(prose)) assert.match(actual, family);
+    assert.deepEqual(await styles(retained), original);
+  }
+  await page.locator("#font").selectOption("book");
+  assert.deepEqual(await styles(prose), ["serif", "serif", "serif"]);
+});
+
 test("Responsive images recover when a resize makes a local source available again", async (t) => {
   const { page, text } = await browserReader(t);
   const image = text.locator("#responsive img");

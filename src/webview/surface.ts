@@ -7,15 +7,16 @@ import { spaceMixedText } from "./text-spacing";
 const serif = 'Charter, "Bitstream Charter", "Source Serif 4", Georgia, var(--spine-cjk-serif, serif)';
 const sans = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, var(--spine-cjk-sans, sans-serif)';
 const monospace = '"Cascadia Code", "SFMono-Regular", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
-const prose = ':is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, figcaption, span, [lang]))' +
-  ':not(:where(pre, code, kbd, samp, pre *, code *, kbd *, samp *, svg, svg *, math, math *))';
 const htmlNamespace = "http://www.w3.org/1999/xhtml";
 const adjustedOpacity = "data-spine-adjusted-opacity";
 const searchHighlight = "spine-search-match";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
 const rasterMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp)$/;
 const artwork = 'svg, svg *, math, math *, [role="img"], [role="img"] *';
-const contrastStyles = `
+const prose = ':is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, figcaption, ' +
+  'a, abbr, b, bdi, bdo, cite, del, dfn, em, i, ins, mark, q, rp, rt, ruby, s, small, span, strong, sub, sup, time, u, var, [lang]))' +
+  ':not(:where(pre, code, kbd, samp, pre *, code *, kbd *, samp *, ' + artwork + '))';
+const readerOverrides = `
 /* Earlier layers take precedence for important declarations, including publisher ID selectors. */
 @layer spine-contrast {
   :root[data-spine-contrast]:not([data-spine-fixed]) {
@@ -32,6 +33,13 @@ const contrastStyles = `
     &, & :where(:not(${artwork})) { color: var(--spine-link) !important; }
   }
   :root[data-spine-contrast]:not([data-spine-fixed]) body :where(mark) { background-color: color-mix(in srgb, var(--spine-link) 23%, var(--spine-paper)) !important; }
+}
+@layer spine-font {
+  :root[data-spine-font="serif"]:not([data-spine-fixed]) ${prose} { font-family: ${serif} !important; }
+  :root[data-spine-font="sans"]:not([data-spine-fixed]) ${prose} { font-family: ${sans} !important; }
+  :root[data-spine-font="custom"]:not([data-spine-fixed]) ${prose} {
+    font-family: var(--spine-custom-font), ${sans} !important;
+  }
 }
 `;
 const contentStyles = `
@@ -105,11 +113,6 @@ html, body { margin: 0; }
 :where(hr) { border: 0; border-block-start: 1px solid var(--spine-rule); }
 :where(a[href]) { color: var(--spine-link); text-underline-offset: .16em; }
 :where(a[href]:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
-:root[data-spine-font="serif"]:not([data-spine-fixed]) ${prose} { font-family: ${serif} !important; }
-:root[data-spine-font="sans"]:not([data-spine-fixed]) ${prose} { font-family: ${sans} !important; }
-:root[data-spine-font="custom"]:not([data-spine-fixed]) ${prose} {
-  font-family: var(--spine-custom-font), ${sans} !important;
-}
 :root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
   line-height: var(--spine-leading) !important;
 }
@@ -161,7 +164,7 @@ html, body { margin: 0; }
 
 const frameHtml = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'">
-<style>${contrastStyles}</style><style id="book-styles"></style><style>${contentStyles}</style></head><body></body></html>`;
+<style>${readerOverrides}</style><style id="book-styles"></style><style>${contentStyles}</style></head><body></body></html>`;
 
 interface Callbacks {
   scroll?: () => void;
@@ -503,7 +506,7 @@ export class Surface {
         if (element.style.background && !element.style.backgroundImage) element.style.removeProperty("background");
       }
       if (!fixed && element.namespaceURI === htmlNamespace) {
-        if (prefs.font !== "book") element.style.removeProperty("font-family");
+        if (prefs.font !== "book" && element.matches(prose)) element.style.removeProperty("font-family");
         if (customSpacing) element.style.removeProperty("line-height");
       }
       if (element.hasAttribute("data-spine-revealed")) element.style.setProperty("display", "block", "important");
