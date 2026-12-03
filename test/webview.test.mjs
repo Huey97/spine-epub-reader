@@ -555,6 +555,37 @@ test("A search result opens while the search is running and keeps keyboard focus
   assert.equal(await result.evaluate((button) => button === document.activeElement), true);
 });
 
+test("Find starts with the text selected in a chapter or its footnote", async (t) => {
+  const { page, text } = await browserReader(t);
+  const input = page.locator("#search-input");
+  const selectText = (paragraph, phrase) => paragraph.evaluate((node, value) => {
+    node.tabIndex = -1;
+    node.focus();
+    const textNode = Array.from(node.childNodes).find((child) => child.nodeType === 3 && child.textContent.includes(value));
+    const offset = textNode.textContent.indexOf(value);
+    const range = node.ownerDocument.createRange();
+    range.setStart(textNode, offset);
+    range.setEnd(textNode, offset + value.length);
+    const selection = node.ownerDocument.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }, phrase);
+
+  await selectText(text.locator("#para-29"), "唯一定位词");
+  await page.keyboard.press("Control+f");
+  assert.equal(await input.inputValue(), "唯一定位词");
+  await input.press("Enter");
+  await page.getByText("1 matching passage.", { exact: true }).waitFor();
+
+  await text.getByRole("link", { name: "术语脚注" }).click();
+  const note = page.frameLocator("#footnote-content").locator("#wal-note p");
+  await selectText(note, "Write-ahead logging");
+  await page.keyboard.press("Meta+f");
+  assert.equal(await input.inputValue(), "Write-ahead logging");
+  assert.equal(await page.locator("#footnote-dialog").isVisible(), false);
+  assert.equal(await page.locator("#search-results li").count(), 0);
+});
+
 test("Enter and Shift+Enter step through the same search without starting another scan", async (t) => {
   const { page, state } = await browserReader(t);
   await page.locator("#search-button").click();

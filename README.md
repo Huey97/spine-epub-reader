@@ -56,7 +56,7 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 
 | Action | Shortcut |
 | --- | --- |
-| Find text in the book | **Ctrl+F** or **Cmd+F** |
+| Find text in the book | **Ctrl+F** or **Cmd+F**. Selected text from the page or a footnote fills the search field. |
 | Step through results from the search field | **Enter** or **Shift+Enter** after matches appear |
 | Previous or next page | Scroll past the top or bottom, or press **Left** or **Right** with the text focused |
 | Close the current illustration, footnote, appearance panel, or sidebar | **Esc** |

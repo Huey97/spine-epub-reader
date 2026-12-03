@@ -403,6 +403,13 @@ function key(event: KeyboardEvent): void {
   if (!event.shiftKey && findKey(event)) {
     event.preventDefault();
     event.stopPropagation();
+    const source = event.currentTarget as Document;
+    const selection = source === document ? "" : source.getSelection()?.toString() ?? "";
+    const query = selection.replace(/\s+/gu, " ").trim().slice(0, searchInput.maxLength);
+    if (query) {
+      searchInput.value = query;
+      clearSearchIfChanged();
+    }
     footnotes.close(false);
     setSidebar("search");
     searchInput.focus();
@@ -569,7 +576,7 @@ searchInput.addEventListener("keydown", (event) => {
     (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
   buttons[next]?.click();
 });
-searchInput.addEventListener("input", () => {
+function clearSearchIfChanged(): void {
   if (searchInput.value.trim() === activeSearch) return;
   surface.clearSearchHighlight();
   if (requested?.hit) {
@@ -581,7 +588,8 @@ searchInput.addEventListener("input", () => {
   searching = false;
   searchStatus.textContent = "";
   searchResults.replaceChildren();
-});
+}
+searchInput.addEventListener("input", clearSearchIfChanged);
 
 window.addEventListener("message", (event: MessageEvent<ToReader>) => {
   const data = event.data;
