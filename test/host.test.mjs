@@ -47,6 +47,39 @@ test("The guide opens in the VS Code display language with an English fallback",
   }
 });
 
+test("Localized READMEs keep the complete guide and the same benchmark table", async () => {
+  const files = new Map([
+    ["en", "README.md"], ["zh-CN", "README_zh.md"], ["ja", "README_ja.md"],
+    ["ko", "README_ko.md"], ["fr", "README_fr.md"], ["de", "README_de.md"],
+  ]);
+  const repository = "https://github.com/Huey97/spine-epub-reader/blob/main/";
+  const readme = (file) => readFile(new URL(`../${file}`, import.meta.url), "utf8");
+  const languageLink = /<(?:a href="([^"]+)"|strong) lang="([^"]+)">/g;
+  const contents = (markdown) => {
+    const blocks = markdown.trim().split(/\n[ \t]*\n/);
+    const benchmark = blocks.find((block) => /^\| \*\*Spine \d/m.test(block));
+    return {
+      outline: blocks.map((block) => block.match(/^(?:#{1,6} |<\w+|```\w*|- |\d+\. |\|)/gm) ?? []),
+      examples: markdown.match(/^```[^\n]*\n[\s\S]*?^```$/gm),
+      linksAndImages: [...markdown.replace(languageLink, "").matchAll(/\]\(([^)]+)\)|\b(?:href|src|srcset)="([^"]+)"/g)]
+        .map(([, link, attribute]) => link ?? attribute)
+        .filter((target) => !target.startsWith("#")),
+      // This table uses whole milliseconds, with locale-specific thousands separators.
+      benchmarkRows: benchmark?.split("\n").slice(2)
+        .map((row) => row.replace(/(?<=\d)[,.\u00a0\u202f ](?=\d{3}\b)/g, "")),
+    };
+  };
+  const english = contents(await readme(files.get("en")));
+  for (const [locale, file] of files) {
+    const markdown = await readme(file);
+    assert.deepEqual(contents(markdown), english, file);
+    const menu = [...markdown.matchAll(languageLink)].map(([, href, language]) => [language, href]);
+    assert.deepEqual(menu, [...files].map(([language, target]) => [language,
+      language === locale ? undefined : repository + target,
+    ]), `${file} language links`);
+  }
+});
+
 async function readerHost(t, storedBookmarks = [], entries) {
   const directory = await mkdtemp(join(tmpdir(), "spine-host-"));
   const file = join(directory, "Fixture.epub");

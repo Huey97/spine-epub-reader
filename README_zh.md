@@ -33,7 +33,7 @@
 
 ## 为什么选 Spine
 
-- **安装包约 200 KiB，滚动接近页边时预读相邻章节。** 阅读器会短暂缓存体积较小的相邻章节。
+- **安装包约 200 KiB，滚动时预读后续内容。** 滚动接近页边时，Spine 会提前准备相邻章节，并在阅读器中保留少量缓存。
 - **照顾技术书排版。** 正文可直接选中和复制，汉字、假名与拉丁字母或数字交界处留出少许间距。宽代码和表格可在页内横向滚动。支持嵌入字体、注音搜索、日文竖排和 MathML 3，并保留公式的括号与分隔符。
 - **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，结果随章节处理陆续出现。打开结果时，正文会高亮匹配文字。可按印刷页码跳转、就地查脚注并返回原段落。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
 - **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
@@ -43,12 +43,12 @@
 使用带 Node.js 扩展宿主的 **VS Code 1.106+**。
 
 1. 从 [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest) 下载 `spine-epub-reader-*.vsix`。
-2. 在命令面板运行 **从 VSIX 安装扩展…**（**Extensions: Install from VSIX…**），选择下载的文件。
+2. 在命令面板运行 **扩展: 从 VSIX 安装…**（**Extensions: Install from VSIX…**），选择下载的文件。
 3. 从文件树打开 `.epub`，或运行 **Spine EPUB Reader: 打开 EPUB…**。
 
 安装后，命令面板中的 **Spine EPUB Reader: 打开使用指南** 会根据 VS Code 的显示语言打开文档。提供 English、简体中文、日本語、한국어、Français 和 Deutsch。
 
-如果 EPUB 默认由其他扩展打开，可以在文件树右键选择 **使用 Spine EPUB Reader 打开**，也可以在已打开的标签页中选择 **重新打开编辑器的方式 → Spine EPUB Reader**。将以下条目加入 VS Code 设置，即可让 Spine 默认打开 EPUB。
+如果 EPUB 默认由其他扩展打开，可以在文件树右键选择 **使用 Spine EPUB Reader 打开**，也可以在已打开的标签页中选择 **重新打开编辑器的方式… → Spine EPUB Reader**。将以下条目加入 VS Code 设置，即可让 Spine 默认打开 EPUB。
 
 ```json
 {
@@ -60,11 +60,11 @@
 
 ## 正文语言
 
-- **中文、日文和韩文。** 实测简繁中文、韩文、日文横排和竖排，支持日语注音。中文、日文与拉丁字母或数字混排时留出少许视觉间距。
+- **中文、日文和韩文。** 支持简繁中文、韩文，以及带注音的日文横排和竖排。中文、日文与拉丁字母或数字混排时留出少许视觉间距。
 - **拉丁字母、西里尔字母和希腊字母。** 实测英语、法语、德语、西班牙语、葡萄牙语、越南语、土耳其语、威尔士语、毛利语、斯瓦希里语、俄语、乌克兰语和希腊语。
 - **从右向左排版与其他文字。** 实测阿拉伯语、希伯来语、波斯语、乌尔都语，以及孟加拉语、印地语、尼泊尔语、泰米尔语、泰语、老挝语、高棉语、缅甸语、阿姆哈拉语、格鲁吉亚语、亚美尼亚语、切罗基语和因纽特语。
 
-搜索和复制保留原文字符。字形来自 EPUB 内嵌字体或系统字体。阅读器按钮提供简体中文和英文。 [语言覆盖与字体测试](docs/testing.md#多语言正文)
+搜索和复制保留原文字符。字形来自 EPUB 内嵌字体或系统字体。阅读器界面提供英文和简体中文。 [语言覆盖与字体测试](docs/testing.md#多语言正文)
 
 ## 性能实测
 
@@ -80,15 +80,15 @@
 
 三本较小的 DAISY 公开样书上，Zovo 更快完成封面解码。每本书打开五次，中位数为 Zovo **281–311 ms**、Spine **298–323 ms**、Office Viewer **624–707 ms**。 [公开样书与测试数据](docs/testing.md#daisy-公开样书对照)
 
-同一本图文 EPUB 的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **11.8 ms**。 [基准脚本](scripts/measure.mjs)
+同一本图文 EPUB 的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **11.8 ms**。 [基准脚本](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## 阅读
 
 - **浏览长目录与正文引用。** 目录面板初始收起时，首次打开才生成章节列表和书籍页码菜单。筛选目录时保留上级标题，重名的印刷页码也可以区分。点击指向折叠示例的引用，会展开示例并定位到对应内容。
 - **给窄分屏留出正文空间。** 点击侧栏的关闭按钮或点回正文，即可收起覆盖阅读区的侧栏。
 - **就地查看注释和保存书签。** 标注的脚注以及其中的嵌套脚注可就地预览。每本书支持 100 个书签，可按章节复制为 Markdown。重开书籍时从上次阅读的段落继续。
-- **调整窗口时保留阅读位置。** 编辑器变高、章末段落无法贴到顶部时，Spine 仍记住原段落，供缩回窗口或重新加载标签页时恢复。
-- **切回标签页时继续查找。** VS Code 重新加载已打开的 EPUB 标签页后，搜索框会保留关键词。已提交的搜索在面板可见时恢复。
+- **调整窗口时保留阅读位置。** 编辑器变高时，可能在当前段落到达阅读区顶部前就已滚到章末。Spine 会记住该段落，以便下次调整大小或重新加载标签页时恢复。
+- **重新加载后继续查找。** VS Code 重新加载已打开的 EPUB 标签页后，搜索框会保留关键词。已提交的搜索会在搜索面板可见时恢复。
 - **在分屏中看清插图。** 点击内嵌位图旁的 **放大** 查看图注与细节，透明插图可通过 **背景** 切换深浅底色。按 Tab 进入插图区，用方向键平移，按 Esc 回到正文。
 - **调整阅读排版。** 可以保留原书字体，也可以在 **排版 → 正文字体** 选择衬线、无衬线或输入系统已安装的字体。主题、字号和行距都可独立调整。
 - **看清浅色图注与链接。** 「浅色」和「护眼米色」使用各自的正文与链接颜色，同时保留原书字体和排版。
@@ -114,7 +114,7 @@ EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩
 
 **[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** 支持多种文档格式，也会记住 EPUB 阅读进度。Spine 按需加载章节，上方图文样书的首图测试中更早完成解码。
 
-**[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** 支持分页、滚动、宽屏双栏、脚注预览和键盘切换搜索结果。Spine 保留原书 CSS、嵌入字体和内联 SVG，也能把基础单页固定版式缩放到编辑器宽度。
+**[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** 支持分页、滚动、双栏、脚注预览和键盘切换搜索结果。Spine 保留原书 CSS、嵌入字体和内联 SVG，也能将单页固定版式缩放至适合编辑器的大小。
 
 **[VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread)** 提供书架、分页和阅读历史。Spine 可以直接选中原文，在页内横向滚动宽代码和表格，并从上次读到的段落继续。
 
@@ -160,4 +160,4 @@ code --extensionDevelopmentPath="$PWD"
 
 用 `test/fixtures.mjs` 生成的小样书有助于复现书内样式问题。
 
-[MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[MIT 许可证](https://github.com/Huey97/spine-epub-reader/blob/main/LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

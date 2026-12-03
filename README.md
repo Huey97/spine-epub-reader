@@ -80,7 +80,7 @@ Across 10 chapter changes, Spine took **100 ms median and 133 ms P95** through i
 
 Zovo led on the three small DAISY test books. Across five opens per book, median cover times ranged from **281–311 ms** for Zovo, **298–323 ms** for Spine, and **624–707 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
 
-In a separate Node.js benchmark on the illustrated EPUB, the first search batch arrived in **0.2 ms median** and the full scan finished in **11.8 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
+In a separate Node.js benchmark on the illustrated EPUB, the first search batch arrived in **0.2 ms median** and the full scan finished in **11.8 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Reading
 
@@ -160,4 +160,4 @@ Run `npm test` for the parser and extension host. For the Webview suite, run `np
 
 Small EPUBs built with `test/fixtures.mjs` help reproduce publisher-style issues.
 
-[MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[MIT License](https://github.com/Huey97/spine-epub-reader/blob/main/LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
