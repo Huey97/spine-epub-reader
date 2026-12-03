@@ -83,8 +83,11 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
     </div>
   </section>
   <div class="workspace">
-    <aside id="sidebar" class="sidebar" hidden>
-      <h2 id="sidebar-heading">${t("contents")}</h2>
+    <aside id="sidebar" class="sidebar" aria-labelledby="sidebar-heading" hidden>
+      <div class="sidebar-header">
+        <h2 id="sidebar-heading">${t("contents")}</h2>
+        <button id="close-sidebar" type="button" aria-label="${t("closeSidebar")}" title="${t("closeSidebar")}">×</button>
+      </div>
       <div id="contents-area">
         <form id="publisher-pages" hidden>
           <label for="publisher-page">${t("bookPage")}</label>

@@ -83,7 +83,9 @@ button:disabled { opacity: .45; }
   background: var(--chrome);
   border-inline-end: 1px solid var(--rule);
 }
-.sidebar h2 { margin: 0 8px 10px; font-size: 13px; font-weight: 650; }
+.sidebar-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 10px; padding-inline: 8px; }
+.sidebar-header h2 { margin: 0; font-size: 13px; font-weight: 650; }
+#close-sidebar { display: none; }
 #toc ol, #search-results { margin: 0; padding: 0; list-style: none; }
 #toc ol ol { margin-inline-start: 9px; border-inline-start: 1px solid var(--rule); padding-inline-start: 5px; }
 #toc li { margin: 1px 0; }
@@ -255,6 +257,7 @@ button:disabled { opacity: .45; }
     z-index: 3;
     box-shadow: 5px 0 18px #0002;
   }
+  #close-sidebar { display: grid; place-items: center; min-height: 28px; min-width: 28px; padding: 2px; font-size: 17px; }
 }
 @media (max-width: 500px) {
   .tool-label, .chapter-label { display: none; }

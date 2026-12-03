@@ -248,6 +248,13 @@ function setSidebar(mode: Sidebar): void {
   restoreVisibleSearch();
 }
 
+function closeSidebar(): void {
+  if (sidebarMode === "closed") return;
+  const button = sidebarButtons[sidebarMode];
+  setSidebar("closed");
+  button.focus();
+}
+
 function setAppearance(open: boolean): void {
   appearance.hidden = !open;
   appearanceButton.setAttribute("aria-expanded", String(open));
@@ -441,11 +448,7 @@ function key(event: KeyboardEvent): void {
     if (!appearance.hidden) {
       setAppearance(false);
       appearanceButton.focus();
-    } else if (sidebarMode !== "closed") {
-      const button = sidebarButtons[sidebarMode];
-      setSidebar("closed");
-      button.focus();
-    }
+    } else closeSidebar();
     return;
   }
   if (event.currentTarget === document || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -735,6 +738,8 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
   }
 });
 
+byId("close-sidebar").addEventListener("click", closeSidebar);
+
 void Surface.create(frame, language, {
   scroll,
   wheelAtEdge: (direction) => turnAtEdge(direction, true),
@@ -742,7 +747,10 @@ void Surface.create(frame, language, {
   inspect: (image, opener) => {
     if (!requested) illustrations.show(image, opener);
   },
-  dismiss: () => setAppearance(false),
+  dismiss: () => {
+    setAppearance(false);
+    if (narrow.matches && sidebarMode !== "closed") setSidebar("closed");
+  },
   link: (link, noteOpener) => {
     if (noteOpener && typeof link !== "string") footnotes.show(link, noteOpener, surface.chapterAt(link.path));
     else followLink(link);

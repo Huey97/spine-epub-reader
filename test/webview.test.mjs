@@ -384,6 +384,26 @@ test("Narrow split editor keeps long code and tables scrollable and the selected
   assert.deepEqual(state.errors, []);
 });
 
+test("A narrow sidebar closes from its header or a click on the page", async (t) => {
+  const { page } = await browserReader(t, { viewport: { width: 468, height: 720 } });
+  const contents = page.getByRole("button", { name: "Contents", exact: true });
+  const sidebar = page.getByRole("complementary", { name: "Contents", exact: true });
+  await contents.click();
+  await sidebar.getByRole("button", { name: "Close sidebar" }).click();
+  assert.equal(await contents.evaluate((element) => document.activeElement === element), true);
+  assert.equal(await sidebar.isVisible(), false);
+
+  await contents.click();
+  const frame = await page.locator("#chapter").boundingBox();
+  await page.mouse.click(frame.x + frame.width - 20, frame.y + 36);
+  assert.equal(await sidebar.isVisible(), false);
+
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await contents.click();
+  assert.equal(await sidebar.isVisible(), true);
+  assert.equal(await page.locator("#close-sidebar").isVisible(), false);
+});
+
 test("A manual reading theme updates the chrome palette in a dark VS Code window", async (t) => {
   const { page } = await browserReader(t);
   await page.evaluate(() => {

@@ -1,5 +1,6 @@
 export const labels = {
   contents: ["Contents", "目录"],
+  closeSidebar: ["Close sidebar", "关闭侧栏"],
   filterContents: ["Filter contents", "筛选目录"],
   noMatchingSections: ["No matching contents entries.", "没有匹配的目录条目。"],
   bookPage: ["Book page", "书籍页码"],
