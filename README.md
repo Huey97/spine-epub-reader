@@ -3,11 +3,11 @@
 <h1 align="center">Spine EPUB Reader</h1>
 
 <p align="center">
-  EPUB reading in VS Code with whole-book search, footnote previews, and bookmarks.
+  Read technical EPUBs in VS Code. Search the whole book, preview footnotes in place, and return to the last paragraph.
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#reading">Reading</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/releases/download/v0.3.0/spine-epub-reader-0.3.0.vsix">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
   <a href="#development">Development</a> · <a href="README_zh.md" lang="zh-CN">简体中文</a>
 </p>
 
@@ -22,16 +22,11 @@
 
 ## Install
 
-Build the package with Node.js **22.2+**, then install it in **VS Code 1.106+** with a Node.js extension host.
+Use **VS Code 1.106+** with a Node.js extension host.
 
-```sh
-git clone https://github.com/Huey97/spine-epub-reader.git
-cd spine-epub-reader
-npm ci
-npm run package
-```
-
-Run **Extensions: Install from VSIX…** in the Command Palette and choose the package in `release/`. Open an `.epub` from the Explorer or use **Spine EPUB Reader: Open EPUB…**.
+1. Download `spine-epub-reader-0.3.0.vsix` from [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/tag/v0.3.0).
+2. Run **Extensions: Install from VSIX…** in the Command Palette and select the file.
+3. Open an `.epub` from the Explorer or run **Spine EPUB Reader: Open EPUB…**.
 
 If another extension is your EPUB default, use **Open with Spine EPUB Reader** from the Explorer or **Reopen Editor With… → Spine EPUB Reader** from an open tab. To make Spine your default, add this to VS Code settings.
 
@@ -43,9 +38,18 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 }
 ```
 
+## Why Spine
+
+- **A 363 KiB EPUB editor with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
+- **Built for technical books.** Select text normally. Wide code blocks and tables scroll within the page. Embedded fonts, MathML, and ruby annotations work with reading themes and adjustable type.
+- **Research across chapters.** Use Ctrl/Cmd+F to search the whole book, follow a publisher's printed page label, preview a footnote, and return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
+- **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
+
+Office Viewer handles many document formats, VSRead offers a bookshelf and pagination, and Zovo has pagination and footnote previews. Spine combines on-demand chapter loading, technical layout, and paragraph-level reading state in a dedicated VS Code editor. [Feature and issue comparison](docs/research.md)
+
 ## Reading
 
-- **Find your way through the book.** Filter long contents lists, search passages across the book, or jump to a publisher-supplied page label. The back button returns to your reading position after a jump.
+- **Find your way through the book.** Filter long contents lists. Matching headings retain their parent sections as context.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book and resume at the last paragraph across sessions.
 - **Read code and figures comfortably.** Scroll wide code blocks and tables, select text, and view embedded images, fonts, SVG, and MathML. Adjust the theme, font, size, and spacing, or retain the book’s styles.
 
@@ -61,11 +65,15 @@ Books open read-only. Progress, bookmarks, and appearance preferences stay with 
 
 ## Development
 
+Install Node.js **22.2+** to build or package the extension.
+
 ```sh
 npm ci
 npm run build
 code --extensionDevelopmentPath="$PWD"
 ```
+
+Run `npm run package` to build a VSIX under `release/`.
 
 Run `npm test` for the parser and extension host. For the Webview suite, run `npx playwright-core install chromium` followed by `npm run test:ui`.
 

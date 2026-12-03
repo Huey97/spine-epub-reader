@@ -3,11 +3,11 @@
 <h1 align="center">Spine EPUB Reader</h1>
 
 <p align="center">
-  在 VS Code 里阅读 EPUB，支持全文搜索、脚注预览与书签。
+  在 VS Code 里读技术 EPUB。搜索全书、就地预览脚注，重开时回到上次读到的段落。
 </p>
 
 <p align="center">
-  <a href="#安装">安装</a> · <a href="#阅读">阅读</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/releases/download/v0.3.0/spine-epub-reader-0.3.0.vsix">下载 VSIX</a> · <a href="#为什么选-spine">为什么选 Spine</a> · <a href="#阅读">阅读</a> ·
   <a href="#开发">开发</a> · <a href="README.md" lang="en">English</a>
 </p>
 
@@ -22,16 +22,11 @@
 
 ## 安装
 
-用 Node.js **22.2+** 构建安装包，再装入使用 Node.js 扩展宿主的 **VS Code 1.106+**。
+使用带 Node.js 扩展宿主的 **VS Code 1.106+**。
 
-```sh
-git clone https://github.com/Huey97/spine-epub-reader.git
-cd spine-epub-reader
-npm ci
-npm run package
-```
-
-在命令面板运行 **从 VSIX 安装扩展…**（**Extensions: Install from VSIX…**），选择 `release/` 中的安装包。安装后在文件树打开 `.epub`，或运行 **Spine EPUB Reader: 打开 EPUB…**。
+1. 从 [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/tag/v0.3.0) 下载 `spine-epub-reader-0.3.0.vsix`。
+2. 在命令面板运行 **从 VSIX 安装扩展…**（**Extensions: Install from VSIX…**），选择下载的文件。
+3. 从文件树打开 `.epub`，或运行 **Spine EPUB Reader: 打开 EPUB…**。
 
 如果 EPUB 默认由其他扩展打开，可以在文件树右键选择 **使用 Spine EPUB Reader 打开**，也可以在已打开的标签页中选择 **重新打开编辑器的方式 → Spine EPUB Reader**。将以下条目加入 VS Code 设置，即可让 Spine 默认打开 EPUB。
 
@@ -43,9 +38,18 @@ npm run package
 }
 ```
 
+## 为什么选 Spine
+
+- **安装包 363 KiB，按需加载章节。** 在同一台 Linux 机器的 VS Code 上进行了一轮对照，打开同一本 74.3 MiB 图文 EPUB，Spine 0.3.0 首图耗时 325 毫秒，Office Viewer 4.2.3 耗时 2,624 毫秒。 [测试条件与数据](docs/testing.md#030-发布验证)
+- **照顾技术书排版。** 正文可以直接选中。宽代码和表格能在页内横向滚动，支持嵌入字体、MathML 和 ruby 注音，也能调整阅读主题与字体。
+- **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，也能按书内标注的印刷页码跳转或就地查脚注。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
+- **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
+
+Office Viewer 能打开多种文档，VSRead 提供书架和分页，Zovo 支持分页和脚注预览。Spine 把按需加载、技术排版和段落级续读集成到专用的 VS Code 编辑器。 [功能与问题对照](docs/research.md)
+
 ## 阅读
 
-- **快速定位段落。** 可以筛选长目录、搜索全书，也可以跳到出版社标注的页码。跳转后，返回按钮可带你回到原来的段落。
+- **筛选长目录。** 展开匹配的章节，保留上级标题，便于确认小节所属章节。
 - **就地查看注释和保存书签。** 标注的脚注可以在正文上方预览。每本书支持 100 个书签，重开书籍时从上次阅读的段落继续。
 - **看清代码和插图。** 长代码块和表格可横向滚动，支持选择正文、显示内嵌图片和字体，以及 SVG 和 MathML。可以保留原书样式，也可调整主题、字体、字号与行距。
 
@@ -61,11 +65,15 @@ EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩
 
 ## 开发
 
+构建与打包需要 Node.js **22.2+**。
+
 ```sh
 npm ci
 npm run build
 code --extensionDevelopmentPath="$PWD"
 ```
+
+执行 `npm run package` 可在 `release/` 中生成 VSIX。
 
 运行 `npm test` 测试解析器和扩展宿主。Webview 测试需要先运行 `npx playwright-core install chromium`，再运行 `npm run test:ui`。
 
