@@ -1293,6 +1293,51 @@ test("A continuing wheel gesture crosses only one page until it pauses or revers
   assert.deepEqual(state.errors, []);
 });
 
+test("A publisher-constrained body scrolls, saves its passage, and turns at its own edge", async (t) => {
+  const entries = testEntries();
+  entries["OPS/Styles/main.css"] += "html { overflow:hidden } body { max-height:360px; overflow-y:auto }";
+  const input = await Epub.open(await fixtureBytes(entries), "body-scroll-fixture");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input });
+  const start = text.locator("#start");
+  const body = text.locator("body");
+  await start.click();
+  await page.mouse.wheel(0, 250);
+  await page.waitForFunction(() => document.querySelector("#chapter").contentDocument.body.scrollTop > 0);
+  await page.waitForFunction(() => document.querySelector("#progress-bar").value > 0 &&
+    document.querySelector("#progress-bar").value < 25);
+  assert.equal(await text.locator("html").evaluate((node) => node.scrollTop), 0);
+  const beforePageDown = await body.evaluate((node) => node.scrollTop);
+  await page.keyboard.press("PageDown");
+  await page.waitForFunction((previous) => document.querySelector("#chapter").contentDocument.body.scrollTop > previous,
+    beforePageDown);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+
+  const paragraph = text.locator("#para-21");
+  const block = Number(await paragraph.getAttribute("data-spine-block"));
+  await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.waitForFunction((block) => JSON.parse(sessionStorage.getItem("spine-test-state")).position?.block === block, block);
+  await page.locator("#appearance-button").click();
+  await page.locator("#size").fill("145");
+  const passageTop = () => paragraph.evaluate((node) => node.getBoundingClientRect().top - node.ownerDocument.body.getBoundingClientRect().top);
+  assert.ok(Math.abs(await passageTop()) < 20);
+  await page.reload();
+  await paragraph.waitFor();
+  assert.ok(Math.abs(await passageTop()) < 20);
+
+  const atEnd = () => body.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop <= 2);
+  await body.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  assert.ok(await atEnd());
+  const { x, y, width, height } = await body.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.wheel(0, 120);
+  await text.locator("#examples").waitFor();
+  await page.mouse.wheel(0, -120);
+  await start.waitFor();
+  assert.ok(await atEnd());
+  assert.deepEqual(state.errors, []);
+});
+
 test("Page and Space keys scroll within chapters and cross edges once per press in RTL books", async (t) => {
   const { page, text, state } = await browserReader(t, { bookInfo: { ...book.info, rtl: true }, delay: 250 });
   const root = text.locator("html");

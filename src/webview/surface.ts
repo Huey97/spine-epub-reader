@@ -203,7 +203,9 @@ export class Surface {
     this.win = frame.contentWindow as Window & typeof globalThis;
     this.sheets = this.doc.querySelector("#book-styles")!;
     this.inspect = calls.inspect;
-    if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
+    if (calls.scroll) this.doc.addEventListener("scroll", (event) => {
+      if (event.target === this.doc || event.target === this.readingScroller) calls.scroll?.();
+    }, { capture: true, passive: true });
     const wheel = calls.wheel;
     if (wheel) this.doc.addEventListener("wheel", (event) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
@@ -653,25 +655,54 @@ export class Surface {
     return (text?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   }
 
+  private get readingScroller(): HTMLElement {
+    const root = this.doc.documentElement;
+    if (this.chapter?.viewport) return root;
+    const body = this.doc.body;
+    const horizontal = Boolean(this.horizontalFlow);
+    if (this.scrollExtent(root, horizontal) > 2 || this.scrollExtent(body, horizontal) <= 2) return root;
+    // A visible root can use the body's overflow for the viewport. Only a separate body scrollport scrolls itself.
+    const rootStyle = this.win.getComputedStyle(root);
+    const bodyStyle = this.win.getComputedStyle(body);
+    const bodyOverflow = horizontal ? bodyStyle.overflowX : bodyStyle.overflowY;
+    const rootOverflow = horizontal ? rootStyle.overflowX : rootStyle.overflowY;
+    return rootOverflow !== "visible" && /^(auto|scroll|overlay)$/.test(bodyOverflow) ? body : root;
+  }
+
+  private scrollExtent(element: Element, horizontal: boolean): number {
+    return horizontal ? element.scrollWidth - element.clientWidth : element.scrollHeight - element.clientHeight;
+  }
+
+  private scrollScale(scrolling: HTMLElement): number {
+    return scrolling === this.doc.body ? scrolling.currentCSSZoom : 1;
+  }
+
   get scrollPosition(): number {
-    const scrolling = this.doc.scrollingElement;
-    if (!scrolling) return 0;
-    return this.horizontalFlow ? this.horizontalFlow * scrolling.scrollLeft : scrolling.scrollTop;
+    const scrolling = this.readingScroller;
+    const offset = this.horizontalFlow ? this.horizontalFlow * scrolling.scrollLeft : scrolling.scrollTop;
+    return offset * this.scrollScale(scrolling);
   }
 
   private get readingViewport(): number {
-    const root = this.doc.documentElement;
-    return this.horizontalFlow ? root.clientWidth : root.clientHeight;
+    const scrolling = this.readingScroller;
+    const extent = this.horizontalFlow ? scrolling.clientWidth : scrolling.clientHeight;
+    return extent * this.scrollScale(scrolling);
   }
 
   private get maxScroll(): number {
-    const scrolling = this.doc.scrollingElement;
-    if (!scrolling) return 0;
-    const extent = this.horizontalFlow ? scrolling.scrollWidth : scrolling.scrollHeight;
-    return Math.max(0, extent - this.readingViewport);
+    const scrolling = this.readingScroller;
+    return Math.max(0, this.scrollExtent(scrolling, Boolean(this.horizontalFlow))) * this.scrollScale(scrolling);
   }
 
   private blockStart(rect: DOMRect): number {
+    const scrolling = this.readingScroller;
+    if (scrolling === this.doc.body) {
+      const port = scrolling.getBoundingClientRect();
+      const scale = this.scrollScale(scrolling);
+      const start = this.horizontalFlow ? port.left + scrolling.clientLeft * scale : port.top + scrolling.clientTop * scale;
+      return this.horizontalFlow === -1 ? start + this.readingViewport - rect.right :
+        (this.horizontalFlow ? rect.left : rect.top) - start;
+    }
     if (this.horizontalFlow === -1) return this.readingViewport - rect.right;
     return this.horizontalFlow ? rect.left : rect.top;
   }
@@ -681,8 +712,9 @@ export class Surface {
   }
 
   private scrollAlongFlow(position: number, resetInline = false): void {
-    const offset = Math.max(0, position);
-    this.win.scrollTo(this.horizontalFlow
+    const scrolling = this.readingScroller;
+    const offset = Math.max(0, position) / this.scrollScale(scrolling);
+    scrolling.scrollTo(this.horizontalFlow
       ? { left: offset * this.horizontalFlow, top: resetInline ? 0 : undefined, behavior: "instant" }
       : { top: offset, left: resetInline ? 0 : undefined, behavior: "instant" });
   }
@@ -712,11 +744,17 @@ export class Surface {
   private canScrollInside(target: EventTarget | null, direction: -1 | 1, horizontal = Boolean(this.horizontalFlow)): boolean {
     if (!(target instanceof this.win.Element)) return false;
     if (target.closest("input, select, textarea, [contenteditable]")) return true;
-    for (let element: Element | null = target; element && element !== this.doc.body; element = element.parentElement) {
-      const extent = horizontal ? element.scrollWidth - element.clientWidth : element.scrollHeight - element.clientHeight;
+    const scroller = this.readingScroller;
+    const root = this.doc.documentElement;
+    for (let element: Element | null = target; element && element !== root && element !== scroller; element = element.parentElement) {
+      const extent = this.scrollExtent(element, horizontal);
       if (extent <= 2) continue;
       const style = this.win.getComputedStyle(element);
       if (!/^(auto|scroll|overlay)$/.test(horizontal ? style.overflowX : style.overflowY)) continue;
+      if (element === this.doc.body) {
+        const rootStyle = this.win.getComputedStyle(root);
+        if ((horizontal ? rootStyle.overflowX : rootStyle.overflowY) === "visible") continue;
+      }
       const reversed = horizontal && (style.writingMode.endsWith("-rl") ||
         (style.writingMode === "horizontal-tb" && style.direction === "rtl"));
       const offset = horizontal ? Math.abs(element.scrollLeft) : element.scrollTop;
