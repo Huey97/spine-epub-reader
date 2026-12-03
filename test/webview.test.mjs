@@ -1012,6 +1012,24 @@ test("Publisher page labels open their fragment and support returning to the rea
   assert.equal(isNear, true);
 });
 
+test("Duplicate page labels gain ordinals only when the chapter leaves them ambiguous", async (t) => {
+  const entries = testEntries();
+  entries["OPS/nav.xhtml"] = entries["OPS/nav.xhtml"].replace("</body>", '<nav epub:type="page-list"><ol>' +
+    '<li><a href="Text/第一章.xhtml#para-18">iv</a></li>' +
+    '<li><a href="Text/第一章.xhtml#para-34">iv</a></li>' +
+    '<li><a href="Text/chapter%202.xhtml#examples">iv</a></li>' +
+    '<li><a href="Text/第一章.xhtml#para-40">v</a></li></ol></nav></body>');
+  const pagesBook = await Epub.open(await fixtureBytes(entries), "page-labels");
+  t.after(() => pagesBook.dispose());
+  const { page, text } = await browserReader(t, { book: pagesBook });
+  const select = page.getByRole("combobox", { name: "Book page" });
+  const expected = ["iv · Chapter 1 of 4 (1)", "iv · Chapter 1 of 4 (2)", "iv · Chapter 2 of 4", "v"];
+  assert.deepEqual(await select.locator("option").allTextContents(), expected);
+  await select.selectOption({ label: expected[1] });
+  await page.getByRole("button", { name: "Go", exact: true }).click();
+  assert.ok(await text.locator("#para-34").evaluate((element) => Math.abs(element.getBoundingClientRect().top) < 20));
+});
+
 test("Keyboard cross-reference jumps focus the same-chapter and cross-chapter targets", async (t) => {
   const { page, text } = await browserReader(t);
   await text.getByRole("link", { name: "返回日志细节" }).press("Enter");

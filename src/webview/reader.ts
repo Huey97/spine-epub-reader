@@ -211,9 +211,18 @@ function installContents(): void {
   if (!pages.length) return;
   const counts = new Map<string, number>();
   for (const { label } of pages) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const labels = pages.map(({ label, target }) => counts.get(label) === 1 ? label : label + " · " + status(target));
+  counts.clear();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const ordinals = new Map<string, number>();
   const options = document.createDocumentFragment();
-  for (const [index, { label, target }] of pages.entries()) {
-    const text = counts.get(label) === 1 ? label : label + " · " + status(target);
+  for (const [index, label] of labels.entries()) {
+    let text = label;
+    if (counts.get(label)! > 1) {
+      const ordinal = (ordinals.get(label) ?? 0) + 1;
+      ordinals.set(label, ordinal);
+      text += " (" + ordinal + ")";
+    }
     options.append(new Option(text, String(index)));
   }
   publisherPage.replaceChildren(options);
