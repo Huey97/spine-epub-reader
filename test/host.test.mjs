@@ -92,6 +92,32 @@ test("A recreated Webview cannot receive a footnote response from the previous s
   ]);
 });
 
+test("Search delivers an early passage while the next chapter is blocked and discards cancelled work", async (t) => {
+  const { receive, messages, book } = await readerHost(t);
+  const secondStarted = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const read = book.archive.read.bind(book.archive);
+  t.mock.method(book.archive, "read", async (path, ...args) => {
+    if (path === paths.second) {
+      secondStarted.resolve();
+      await resume.promise;
+    }
+    return read(path, ...args);
+  });
+  const pending = receive({ type: "search", query: "唯一定位词", id: 1 });
+  try {
+    await secondStarted.promise;
+    assert.deepEqual(messages.map(({ type }) => type), ["searchHits"]);
+    assert.equal(messages[0].id, 1);
+    assert.equal(messages[0].hits[0].path, paths.first);
+    await receive({ type: "cancelSearch" });
+  } finally {
+    resume.resolve();
+    await pending;
+  }
+  assert.equal(messages.length, 1);
+});
+
 test("Bookmarks distinguish separate locations inside the same block and normalize stored positions", async (t) => {
   const stored = { id: "legacy", label: "Legacy", position: { path: paths.first, block: -1, offset: -2, fraction: 2 } };
   const { receive, messages } = await readerHost(t, [stored]);

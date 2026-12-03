@@ -77,7 +77,8 @@ export class Epub {
     return task;
   }
 
-  async search(input: string, signal?: AbortSignal): Promise<{ hits: SearchHit[]; truncated: boolean; skipped: number }> {
+  async search(input: string, signal?: AbortSignal, onHits?: (batch: SearchHit[]) => void):
+      Promise<{ hits: SearchHit[]; truncated: boolean; skipped: number }> {
     const query = normalizeText(input).slice(0, 120);
     const hits: SearchHit[] = [];
     let skipped = 0;
@@ -85,6 +86,7 @@ export class Epub {
     const matcher = searchExpression(query);
     for (const { path } of this.info.sections) {
       if (signal?.aborted || this.closed) break;
+      const first = hits.length;
       try {
         let passages = this.searchCache.get(path);
         if (!passages) {
@@ -103,6 +105,7 @@ export class Epub {
         if (signal?.aborted || this.closed) break;
         skipped++;
       }
+      if (onHits && first < maxSearchResults && hits.length > first) onHits(hits.slice(first, maxSearchResults));
       if (hits.length > maxSearchResults) return { hits: hits.slice(0, maxSearchResults), truncated: true, skipped };
       await yieldThread();
     }

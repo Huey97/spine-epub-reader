@@ -145,5 +145,6 @@ export type ToReader =
   | { type: "footnote"; chapter?: Chapter; id: number }
   | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" }
   | { type: "bookmarksCopied"; success: boolean }
-  | { type: "search"; hits: SearchHit[]; truncated: boolean; skipped: number; id: number }
+  | { type: "searchHits"; hits: SearchHit[]; id: number }
+  | { type: "search"; truncated: boolean; skipped: number; id: number }
   | { type: "error"; code: ErrorCode; id?: number };

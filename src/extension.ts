@@ -266,8 +266,10 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             const controller = new AbortController();
             searchController = controller;
             try {
-              const results = await book.search(message.query, controller.signal);
-              if (!controller.signal.aborted) reply({ type: "search", id: message.id, ...results });
+              const { truncated, skipped } = await book.search(message.query, controller.signal, (hits) => {
+                if (!controller.signal.aborted) reply({ type: "searchHits", id: message.id, hits });
+              });
+              if (!controller.signal.aborted) reply({ type: "search", id: message.id, truncated, skipped });
             } catch {
               if (!controller.signal.aborted) reply({ type: "error", code: "search", id: message.id });
             }

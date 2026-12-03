@@ -108,7 +108,13 @@ async function browserReader(t, options = {}) {
     } else if (message.type === "preferences") {
       state.preferences = message.value;
     } else if (message.type === "search") {
-      response = { type: "search", id: message.id, ...await currentBook.search(message.query) };
+      const batches = [];
+      const { truncated, skipped } = await currentBook.search(message.query, undefined, (hits) => {
+        batches.push(page.evaluate((data) => window.postMessage(data, "*"), { type: "searchHits", id: message.id, hits }));
+      });
+      await Promise.all(batches);
+      if (options.searchCompletion) await options.searchCompletion;
+      response = { type: "search", id: message.id, truncated, skipped };
     }
     if (response && !page.isClosed()) await page.evaluate((data) => window.postMessage(data, "*"), response);
   });
@@ -367,6 +373,24 @@ test("Search shortcuts distinguish the book and workspace, and book matches have
   await chineseInput.fill("定位词");
   await chineseInput.press("Enter");
   await chinese.page.getByRole("status").filter({ hasText: /^找到 1 个匹配段落。$/ }).waitFor();
+});
+
+test("A search result opens while the search is running and keeps keyboard focus when it finishes", async (t) => {
+  const completion = Promise.withResolvers();
+  t.after(completion.resolve);
+  const { page, text } = await browserReader(t, { searchCompletion: completion.promise });
+  await page.locator("#search-button").click();
+  const input = page.locator("#search-input");
+  await input.fill("唯一定位词");
+  await input.press("Enter");
+  const result = page.locator("#search-results button");
+  await result.focus();
+  assert.equal(await page.locator("#search-status").innerText(), "Searching…");
+  await result.press("Enter");
+  await text.locator("#para-29[data-spine-highlight]").waitFor();
+  completion.resolve();
+  await page.getByText("1 matching passage.", { exact: true }).waitFor();
+  assert.equal(await result.evaluate((button) => button === document.activeElement), true);
 });
 
 test("The current nested contents entry follows scrolled and restored reading positions", async (t) => {

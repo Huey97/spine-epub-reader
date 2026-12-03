@@ -373,12 +373,17 @@ function key(event: KeyboardEvent): void {
       navigate((event.key === "ArrowRight") !== book.rtl ? 1 : -1)) event.preventDefault();
 }
 
-function showHits(hits: SearchHit[], truncated: boolean, skipped: number): void {
-  searchResults.replaceChildren();
-  const countLabel = !hits.length ? "noMatches" : truncated ? "firstMatches" : hits.length === 1 ? "oneMatch" : "matchCount";
-  const notes = [t(countLabel).replace("{count}", String(hits.length))];
+function finishSearch(truncated: boolean, skipped: number): void {
+  searching = false;
+  const count = searchResults.childElementCount;
+  const countLabel = !count ? "noMatches" : truncated ? "firstMatches" : count === 1 ? "oneMatch" : "matchCount";
+  const notes = [t(countLabel).replace("{count}", String(count))];
   if (skipped) notes.push(t("skipped"));
   searchStatus.textContent = notes.join(" ");
+}
+
+function appendHits(hits: SearchHit[]): void {
+  const list = document.createDocumentFragment();
   for (const hit of hits) {
     const item = document.createElement("li");
     const button = document.createElement("button");
@@ -391,8 +396,9 @@ function showHits(hits: SearchHit[], truncated: boolean, skipped: number): void 
     button.append(chapter, hit.excerpt.slice(0, hit.matchStart), match, hit.excerpt.slice(end));
     button.addEventListener("click", () => navigateFromSidebar({ path: hit.path, hit: hit.block }));
     item.append(button);
-    searchResults.append(item);
+    list.append(item);
   }
+  searchResults.append(list);
 }
 
 function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "bookmarks" }>["status"]): void {
@@ -537,11 +543,11 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       if (destination.focus) surface.focus(destination);
       break;
     }
+    case "searchHits":
+      if (data.id === searchId && searching) appendHits(data.hits);
+      break;
     case "search":
-      if (data.id === searchId) {
-        searching = false;
-        showHits(data.hits, data.truncated, data.skipped);
-      }
+      if (data.id === searchId && searching) finishSearch(data.truncated, data.skipped);
       break;
     case "footnote":
       void footnotes.receive(data.id, data.chapter);

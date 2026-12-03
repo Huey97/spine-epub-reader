@@ -325,8 +325,11 @@ test("Focus search supports Chinese and cross-inline matches, limits output and 
   const pending = capped.search("重复", cancelled.signal);
   cancelled.abort();
   assert.deepEqual(await pending, { hits: [], truncated: false, skipped: 0 });
-  assert.equal((await capped.search("重复")).hits.length, 100);
-  assert.equal((await capped.search("重复")).truncated, true);
+  const streamed = [];
+  const limited = await capped.search("重复", undefined, (batch) => streamed.push(...batch));
+  assert.equal(limited.hits.length, 100);
+  assert.equal(limited.truncated, true);
+  assert.deepEqual(streamed, limited.hits);
 });
 
 test("Search separates nested blocks and resolves loose text to a rendered anchor", async (t) => {

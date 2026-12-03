@@ -18,6 +18,8 @@ function report(label, result) {
 
 const openTimes = [];
 const chapterTimes = [];
+const firstSearchHits = [];
+const completeSearches = [];
 for (let run = 0; run < 12; run++) {
   const start = performance.now();
   const book = await Epub.open(large, "Illustrated reference");
@@ -29,8 +31,18 @@ for (let run = 0; run < 12; run++) {
     if (chapter.assets[0]?.mime !== "image/png") throw new Error("Benchmark did not read an illustration");
     chapterTimes.push(performance.now() - started);
   }
+  const searchStart = performance.now();
+  let firstHit;
+  const { hits } = await book.search("Chapter 1", undefined, () => {
+    firstHit ??= performance.now() - searchStart;
+  });
+  if (firstHit === undefined || hits.length !== 11) throw new Error("Benchmark missed expected search results");
+  firstSearchHits.push(firstHit);
+  completeSearches.push(performance.now() - searchStart);
   book.dispose();
 }
 console.log(JSON.stringify({ node: process.versions.node, source: (await stat(large)).size, chapters: 72 }));
 report("archive through prepared first chapter", openTimes);
 report("next uncached chapter with one image", chapterTimes);
+report("cold search through first result batch", firstSearchHits);
+report("cold search through final result count", completeSearches);
