@@ -42,7 +42,7 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 
 - **A 363 KiB EPUB editor with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
 - **Built for technical books.** Select text normally. Wide code blocks and tables scroll within the page. Spine supports embedded fonts, ruby annotations, and MathML 3 with brackets and separators intact.
-- **Research across chapters.** Ctrl/Cmd+F searches the whole book and shows matching passages as chapters finish. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
+- **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
 
 Office Viewer handles many document formats, VSRead offers a bookshelf and pagination, and Zovo has pagination and footnote previews. Spine combines on-demand chapter loading, technical layout, and paragraph-level reading state in a dedicated VS Code editor. [Feature and issue comparison](docs/research.md)

@@ -1,4 +1,5 @@
 import type { Chapter, Position, Preferences, Target } from "../model";
+import { findSearchRanges } from "./search-highlight";
 import { translate, type Language } from "./strings";
 
 const serif = 'Charter, "Bitstream Charter", "Source Serif 4", Georgia, var(--spine-cjk-serif, serif)';
@@ -8,6 +9,7 @@ const prose = ':is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, 
   ':not(:where(pre, code, kbd, samp, pre *, code *, kbd *, samp *, svg, svg *, math, math *))';
 const htmlNamespace = "http://www.w3.org/1999/xhtml";
 const adjustedOpacity = "data-spine-adjusted-opacity";
+const searchHighlight = "spine-search-match";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
 const contentStyles = `
 :root {
@@ -83,6 +85,10 @@ html, body { margin: 0; }
 :root[data-spine-contrast]:not([data-spine-fixed]) body a[href] { color: var(--spine-link) !important; }
 :root[data-spine-contrast]:not([data-spine-fixed]) body :where(mark) { background-color: color-mix(in srgb, var(--spine-link) 23%, var(--spine-paper)) !important; }
 [data-spine-highlight] { outline: 2px solid var(--spine-link); outline-offset: 4px; }
+::highlight(${searchHighlight}) { background-color: #f6d66f; color: #241c04; }
+@media (forced-colors: active) {
+  ::highlight(${searchHighlight}) { background-color: Highlight; color: HighlightText; }
+}
 [data-spine-note][hidden] { display: none !important; }
 .spine-image-placeholder {
   display: inline-block;
@@ -118,10 +124,10 @@ interface Callbacks {
   dismiss?: () => void;
 }
 
-interface Destination {
+export interface Destination {
   fragment?: string;
   position?: Position;
-  hit?: number;
+  hit?: { block: number; text: string };
 }
 
 function setContext(element: HTMLElement, values: Record<string, string>, language?: string): void {
@@ -139,20 +145,20 @@ function isNoteReference(anchor: Element): boolean {
 
 export class Surface {
   private readonly doc: Document;
-  private readonly win: Window;
+  private readonly win: Window & typeof globalThis;
   private readonly sheets: HTMLStyleElement;
   private readonly assets = new Map<number, string>();
   private markers: HTMLElement[] = [];
   private blocks = new Map<number, HTMLElement>();
   private chapter?: Chapter;
   private prefs?: Preferences;
-  private highlighted?: HTMLElement;
+  private highlightFallback?: HTMLElement;
   private jumpAnchor?: { fragment: string; top: number };
   private layoutVersion = 0;
 
   private constructor(private readonly frame: HTMLIFrameElement, private readonly language: Language, calls: Callbacks) {
     this.doc = frame.contentDocument!;
-    this.win = frame.contentWindow!;
+    this.win = frame.contentWindow as Window & typeof globalThis;
     this.sheets = this.doc.querySelector("#book-styles")!;
     if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
     this.doc.addEventListener("toggle", (event) => {
@@ -226,18 +232,17 @@ export class Surface {
 
   clear(): void {
     this.layoutVersion++;
+    this.clearSearchHighlight();
     this.releaseAssets();
     this.blocks.clear();
     this.markers = [];
     this.chapter = undefined;
-    this.highlighted = undefined;
     this.frame.hidden = true;
     this.doc.body.replaceChildren();
     this.sheets.textContent = "";
   }
 
   show(chapter: Chapter, prefs: Preferences, language: string | undefined, destination: Destination): void {
-    const version = ++this.layoutVersion;
     this.chapter = chapter;
     this.releaseAssets();
     setContext(this.doc.documentElement, chapter.html, language);
@@ -253,13 +258,13 @@ export class Surface {
     this.doc.body.replaceChildren(template.content);
     this.markers = Array.from(this.doc.querySelectorAll<HTMLElement>("[data-spine-block]"));
     this.blocks = new Map(this.markers.map((element) => [Number(element.dataset.spineBlock), element]));
-    this.highlighted = undefined;
     this.doc.querySelectorAll<HTMLImageElement>("img").forEach((image) => this.watchImage(image));
 
     this.frame.hidden = false;
     this.apply(prefs);
     this.jump(destination);
     if (destination.fragment || destination.position?.block !== undefined || destination.hit !== undefined) {
+      const version = this.layoutVersion;
       const initial = this.scrollTop;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
       const images = Array.from(this.doc.images, (image) => image.decode().catch(() => undefined));
@@ -296,6 +301,7 @@ export class Surface {
   private imagePlaceholder(image: HTMLImageElement): HTMLSpanElement {
     const badge = this.doc.createElement("span");
     badge.className = "spine-image-placeholder";
+    badge.setAttribute("data-spine-image-placeholder", "");
     const label = translate("unavailableImage", this.language);
     const alt = image.getAttribute("alt")?.trim();
     badge.textContent = alt ? label + " · " + alt : label;
@@ -411,19 +417,47 @@ export class Surface {
     this.refreshMarkers();
   }
 
+  clearSearchHighlight(): void {
+    const cleared = this.win.CSS.highlights?.delete(searchHighlight);
+    if (cleared || this.highlightFallback) this.layoutVersion++;
+    this.highlightFallback?.removeAttribute("data-spine-highlight");
+    this.highlightFallback = undefined;
+  }
+
   jump(destination: Destination): void {
+    this.layoutVersion++;
     this.jumpAnchor = undefined;
-    this.highlighted?.removeAttribute("data-spine-highlight");
-    this.highlighted = undefined;
-    if (destination.hit !== undefined) {
-      this.highlighted = this.blocks.get(destination.hit);
-      if (!this.highlighted) {
+    this.clearSearchHighlight();
+    if (destination.hit) {
+      const target = this.blocks.get(destination.hit.block);
+      if (!target) {
         this.win.scrollTo(0, 0);
         return;
       }
-      this.reveal(this.highlighted);
-      this.highlighted.setAttribute("data-spine-highlight", "");
-      this.highlighted.scrollIntoView({ block: "center" });
+      this.reveal(target);
+      const ranges = findSearchRanges(target, destination.hit.text);
+      const highlights = this.win.CSS.highlights;
+      if (highlights) {
+        for (const range of ranges) {
+          const parent = range.startContainer.parentElement;
+          if (parent && parent !== target) this.reveal(parent);
+          const rect = Array.from(range.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
+          if (!rect) continue;
+          highlights.set(searchHighlight, new this.win.Highlight(...ranges));
+          const overflow = parent?.closest("pre, table");
+          if (overflow && overflow.scrollWidth > overflow.clientWidth) {
+            const bounds = overflow.getBoundingClientRect();
+            if (rect.left < bounds.left || rect.right > bounds.right) {
+              overflow.scrollBy({ left: rect.left - bounds.left - bounds.width / 2 });
+            }
+          }
+          this.win.scrollBy({ top: rect.top + (rect.height - this.win.innerHeight) / 2 });
+          return;
+        }
+      }
+      this.highlightFallback = target;
+      target.setAttribute("data-spine-highlight", "");
+      target.scrollIntoView({ block: "center" });
     } else if (destination.fragment) {
       const target = this.doc.getElementById(destination.fragment);
       if (target) {
@@ -536,7 +570,7 @@ export class Surface {
   focus(destination: Destination): void {
     this.frame.focus({ preventScroll: true });
     this.win.focus();
-    const block = destination.hit ?? destination.position?.block;
+    const block = destination.hit?.block ?? destination.position?.block;
     const target = block !== undefined ? this.blocks.get(block) :
       destination.fragment ? this.doc.getElementById(destination.fragment) : undefined;
     if (!target?.getClientRects().length) return;

@@ -25,6 +25,11 @@ before(async () => {
       '<details id="derivation"><summary>Derivation</summary><details id="steps"><summary>Steps</summary>' +
       '<p id="nested-answer">The nested derivation uses a checkpoint.</p></details></details>' +
       '<aside id="inline-note" role="doc-footnote" aria-hidden="true" style="display:none!important"><p>本章脚注内容。</p></aside>' +
+      '<p id="inline-match">Before <em>Cafe</em><b>\u0301</b>&#xa0;  transac\u00ad<a href="#intro">tion</a>. <mark>Publisher mark</mark>. CAFÉ TRANSACTION again.</p>' +
+      '<section id="loose-match">Unwrapped <em>signal</em> tail.</section>' +
+      '<div id="nested-match">Before the section.<p>Nested paragraph.</p>Afterward<br/><i>nested phrase</i>.</div>' +
+      '<pre id="code-match">' + 'previous output\n'.repeat(60) + 'x'.repeat(200) + ' exact code match' + '\nlater output'.repeat(10) + '</pre>' +
+      '<div id="closed-match"><details><summary>Expandable example </summary>unseen ranged words</details></div>' +
       '<div style="display:none">' + '<p>Publisher-hidden material.</p>'.repeat(96) + '</div>',
   });
   fixture[paths.notes] = fixture[paths.notes].replace("</body>",
@@ -325,12 +330,66 @@ test("Footnotes, return location, whole-book search and chapter keyboard navigat
   await page.locator("#search-input").fill("定位词");
   await page.locator("#search-input").press("Enter");
   await page.locator("#search-results button").click();
-  assert.ok(await text.locator("#para-29").getAttribute("data-spine-highlight") !== null);
+  assert.equal(await text.locator("#para-29").evaluate(() => CSS.highlights.get("spine-search-match")?.values().next().value?.toString()), "定位词");
   await page.locator("#next").click();
   await text.locator("#examples").waitFor();
   await text.locator("#examples").click();
   await page.keyboard.press("ArrowLeft");
   await text.locator("#start").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+test("Search highlights only the selected words across inline markup and normalized text", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  const input = page.locator("#search-input");
+  const result = page.locator("#search-results button");
+  const paragraph = text.locator("#inline-match");
+  const original = await paragraph.innerHTML();
+  const highlight = (element) => element.evaluate(() =>
+    Array.from(CSS.highlights.get("spine-search-match") ?? [], (range) => range.toString()).join(""));
+  await page.locator("#search-button").click();
+
+  await input.fill("café transaction");
+  await input.press("Enter");
+  await result.click();
+  assert.equal(await result.count(), 1);
+  assert.equal(await result.locator("mark").innerText(), "Café transaction");
+  assert.equal(await highlight(paragraph), "Cafe\u0301\xa0  transac\u00adtion");
+  assert.equal(await paragraph.innerHTML(), original);
+  assert.equal(await paragraph.evaluate((node) =>
+    getComputedStyle(node, "::highlight(spine-search-match)").backgroundColor), "rgb(246, 214, 111)");
+  assert.equal(await paragraph.evaluate(() => getSelection().isCollapsed), true);
+
+  await input.fill("unwrapped signal");
+  assert.equal(await highlight(paragraph), "");
+  await input.press("Enter");
+  await result.click();
+  assert.equal(await highlight(text.locator("#loose-match")), "Unwrapped signal");
+
+  await input.fill("afterward nested phrase");
+  await input.press("Enter");
+  await result.click();
+  assert.equal(await highlight(text.locator("#nested-match")), "Afterwardnested phrase");
+
+  await input.fill("exact code match");
+  await input.press("Enter");
+  await result.click();
+  assert.equal(await text.locator("#code-match").evaluate((node) => {
+    const range = CSS.highlights.get("spine-search-match").values().next().value;
+    const match = range.getBoundingClientRect();
+    const container = node.getBoundingClientRect();
+    return range.toString() === "exact code match" && node.scrollLeft > 0 &&
+      match.top >= 0 && match.bottom <= innerHeight && match.left >= container.left && match.right <= container.right;
+  }), true);
+
+  await input.fill("unseen ranged words");
+  await input.press("Enter");
+  await result.click();
+  assert.equal(await highlight(text.locator("#closed-match details[open]")), "unseen ranged words");
+
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  assert.equal(await highlight(text.locator("#examples")), "");
   assert.deepEqual(state.errors, []);
 });
 
@@ -387,7 +446,8 @@ test("A search result opens while the search is running and keeps keyboard focus
   await result.focus();
   assert.equal(await page.locator("#search-status").innerText(), "Searching…");
   await result.press("Enter");
-  await text.locator("#para-29[data-spine-highlight]").waitFor();
+  assert.equal(await text.locator("#para-29").evaluate(() =>
+    Array.from(CSS.highlights.get("spine-search-match") ?? [], (range) => range.toString()).join("")), "唯一定位词");
   completion.resolve();
   await page.getByText("1 matching passage.", { exact: true }).waitFor();
   assert.equal(await result.evaluate((button) => button === document.activeElement), true);

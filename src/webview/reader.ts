@@ -1,6 +1,6 @@
 import { defaults, errorText, maxBookmarks, position, preferences, type Bookmark, type BookInfo, type FromReader, type Position, type SearchHit, type Target, type ToReader, type TocEntry } from "../model";
 import { Footnotes } from "./footnotes";
-import { Surface } from "./surface";
+import { Surface, type Destination as SurfaceDestination } from "./surface";
 import { translate, type Label, type Language } from "./strings";
 
 declare function acquireVsCodeApi(): {
@@ -10,7 +10,7 @@ declare function acquireVsCodeApi(): {
 };
 
 type Sidebar = "contents" | "search" | "bookmarks" | "closed";
-type Destination = Target & { position?: Position; hit?: number; focus?: boolean };
+type Destination = Target & SurfaceDestination & { focus?: boolean };
 const vscode = acquireVsCodeApi();
 const saved = vscode.getState();
 const language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
@@ -392,9 +392,10 @@ function appendHits(hits: SearchHit[]): void {
     chapter.textContent = status(hit.path);
     const match = document.createElement("mark");
     const end = hit.matchStart + hit.matchLength;
-    match.textContent = hit.excerpt.slice(hit.matchStart, end);
+    const matchedText = hit.excerpt.slice(hit.matchStart, end);
+    match.textContent = matchedText;
     button.append(chapter, hit.excerpt.slice(0, hit.matchStart), match, hit.excerpt.slice(end));
-    button.addEventListener("click", () => navigateFromSidebar({ path: hit.path, hit: hit.block }));
+    button.addEventListener("click", () => navigateFromSidebar({ path: hit.path, hit: { block: hit.block, text: matchedText } }));
     item.append(button);
     list.append(item);
   }
@@ -486,6 +487,11 @@ byId<HTMLFormElement>("search-form").addEventListener("submit", (event) => {
 });
 searchInput.addEventListener("input", () => {
   if (searchInput.value.trim() === activeSearch) return;
+  surface.clearSearchHighlight();
+  if (requested?.hit) {
+    requested.position = { path: requested.path, block: requested.hit.block, offset: 0, fraction: 0 };
+    requested.hit = undefined;
+  }
   if (searching) vscode.postMessage({ type: "cancelSearch" });
   searchId++;
   searching = false;

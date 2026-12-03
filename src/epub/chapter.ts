@@ -1,5 +1,6 @@
 import { defaultTreeAdapter, html as htmlSyntax, serialize, type DefaultTreeAdapterTypes as Html } from "parse5";
 import { BookError, type Chapter, type SearchHit, type Section, type Target } from "../model";
+import { collapseSearchSpacing, passageSpacingElements } from "../search-text";
 import { Archive, decodeText, MiB } from "./archive";
 import { ChapterAssets } from "./assets";
 import { htmlAttribute, htmlElements, parseContent, type Publication } from "./package";
@@ -48,7 +49,6 @@ const mathAttributes = words(`
   columnalign columnspacing rowalign rowspacing columnspan rowspan align
 `);
 const blockTags = words("h1 h2 h3 h4 h5 h6 p pre li dd dt blockquote figcaption td th figure address div svg math");
-const textBoundaries = new Set([...blockTags, ...words("article aside section header footer main table tr ul ol dl br hr")]);
 const bodyAttributes = words("id class lang xml:lang dir title role");
 const svgNamespace = "http://www.w3.org/2000/svg";
 const mathNamespace = "http://www.w3.org/1998/Math/MathML";
@@ -60,7 +60,7 @@ function words(value: string): Set<string> {
 }
 
 export function normalizeText(value: string): string {
-  return value.replace(/\u00ad/g, "").replace(/\s+/gu, " ").trim().normalize("NFC");
+  return collapseSearchSpacing(value).trim().normalize("NFC");
 }
 
 export function searchExpression(query: string): RegExp {
@@ -254,12 +254,12 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
         if (marker !== block) {
           closePassage();
           node.attrs.push({ name: "data-spine-block", value: String(marker) });
-        } else if (searchable && textBoundaries.has(tag)) appendText(block, " ");
+        } else if (searchable && passageSpacingElements.has(tag)) appendText(block, " ");
         nodes.push({ node, base: itemBase });
         node.childNodes = filter(node, itemBase, depth + 1, marker, searchable && !description);
         for (const child of node.childNodes) child.parentNode = node;
         if (marker !== block) closePassage();
-        else if (searchable && textBoundaries.has(tag)) appendText(block, " ");
+        else if (searchable && passageSpacingElements.has(tag)) appendText(block, " ");
         kept.push(node);
       }
     }
