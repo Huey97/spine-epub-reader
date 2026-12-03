@@ -224,16 +224,15 @@ test("The installed reader follows VS Code light and dark themes at the same pas
     const paragraph = text.locator("#para-18");
     await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
     const originalTop = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
-    const settingsPath = join(isolate.user, "User", "settings.json");
-    const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-
-    for (const [theme, paper] of [["Default Dark Modern", "rgb(31, 31, 31)"], ["Default Light Modern", "rgb(255, 255, 255)"]]) {
-      await writeFile(settingsPath, JSON.stringify({ ...settings, "workbench.colorTheme": theme }));
-      await waitFor(async () => {
-        const background = await text.locator("html").evaluate((node) => getComputedStyle(node).backgroundColor);
-        const top = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
-        return background === paper && Math.abs(top - originalTop) < 20;
-      }, `Changing to ${theme} did not update the reading paper at the saved passage`);
+    for (const [theme, paper] of [["Dark Modern", "rgb(31, 31, 31)"], ["Light Modern", "rgb(255, 255, 255)"]]) {
+      await command(page, "Color Theme");
+      const themePicker = page.locator(".quick-input-widget");
+      await themePicker.getByText(theme, { exact: true }).click();
+      await waitFor(async () =>
+        await text.locator("html").evaluate((node) => getComputedStyle(node).backgroundColor) === paper,
+      `Changing to ${theme} did not update the reading paper`);
+      const top = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
+      assert.ok(Math.abs(top - originalTop) < 20, `Changing to ${theme} moved the paragraph from ${originalTop} to ${top}`);
     }
   },
 );
