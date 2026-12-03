@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Huey97/spine-epub-reader/releases/download/v0.3.0/spine-epub-reader-0.3.0.vsix">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
   <a href="#development">Development</a> · <a href="README_zh.md" lang="zh-CN">简体中文</a>
 </p>
 
@@ -24,7 +24,7 @@
 
 Use **VS Code 1.106+** with a Node.js extension host.
 
-1. Download `spine-epub-reader-0.3.0.vsix` from [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/tag/v0.3.0).
+1. Download `spine-epub-reader-*.vsix` from [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest).
 2. Run **Extensions: Install from VSIX…** in the Command Palette and select the file.
 3. Open an `.epub` from the Explorer or run **Spine EPUB Reader: Open EPUB…**.
 
@@ -40,16 +40,14 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 
 ## Why Spine
 
-- **A 363 KiB EPUB editor with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
+- **Under 400 KiB with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
 - **Built for technical books.** Select text normally. Wide code blocks and tables scroll within the page. Spine supports embedded fonts, ruby annotations, and MathML 3 with brackets and separators intact.
 - **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
 
-Office Viewer handles many document formats, VSRead offers a bookshelf and pagination, and Zovo has pagination and footnote previews. Spine combines on-demand chapter loading, technical layout, and paragraph-level reading state in a dedicated VS Code editor. [Feature and issue comparison](docs/research.md)
-
 ## Reading
 
-- **Find your way through the book.** Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
+- **Find your way through the book.** When Contents starts closed, the chapter list and printed page menu are built the first time you open it. Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book, copy them as Markdown grouped by chapter, and resume at the last paragraph across sessions.
 - **Inspect illustrations in a split editor.** Choose **Enlarge** beside an embedded raster image to see its caption and zoom in. Tab to the image view and use the arrow keys to pan, then press Esc to return to the page.
 - **Set your reading type.** Adjust the theme, font, size, and spacing, or keep the book’s styles.
@@ -68,6 +66,19 @@ Spine reads the book index first and loads chapters with their assets on demand.
 If a chapter cannot load, retry it from the reading pane or continue to the next chapter.
 
 Books open read-only. Progress, bookmarks, and appearance preferences stay with the VS Code extension host. Book scripts and remote embeds are blocked. External HTTP and HTTPS links open in your browser when activated. The extension has no telemetry.
+
+## Compared with other VS Code readers
+
+| Reader | What it does well | Where Spine helps |
+| --- | --- | --- |
+| Office Viewer 4.2.3 | Opens many document formats and remembers EPUB reading progress. | A dedicated EPUB editor loads chapters on demand. The controlled 74.3 MiB test above measured an earlier first image with Spine. [Office Viewer](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office) |
+| Zovo EPUB Viewer | Paged and scrolled reading, two columns, footnote previews, and keyboard search navigation. | Spine preserves publisher CSS, embedded fonts, and inline SVG, and fits single-page fixed layouts. [Zovo's supported features and limits](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader) |
+| VSRead | A bookshelf, pagination, and a reading history. | Select text directly, scroll wide code and tables within the page, and resume at a reading paragraph. [VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread) |
+| renkun EPUB Reader | Quick keyboard access, a bookshelf, and per-reader font controls. | Open EPUBs directly as VS Code editor tabs, keep workspace search available, and use VS Code's high-contrast themes. [renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader) |
+| Book Reader | Highlights, notes, image tools, and read-aloud. | Spine focuses on technical layout and fast in-editor reference work, with progressive search and links to publisher page labels. [Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) |
+| PDF & EPUB Book Reader | A workspace library and Markdown export for annotations and bookmarks. | Spine searches across the EPUB and surfaces matches during the scan. It also copies chapter-grouped bookmarks into Markdown. [PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) |
+
+[Comparison sources, issue reports, and implementation notes](docs/research.md)
 
 ## Development
 

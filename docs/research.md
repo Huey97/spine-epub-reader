@@ -44,3 +44,15 @@ Spine 首版采用按章滚动。它索引 ZIP、读取 OPF 和目录，再从�
 | 出版社页码 | EPUB 阅读系统规范建议提供跳转到 `page-list` 的能力。Thorium 有学术读者希望更容易找到印刷页码。Foliate 同时处理 EPUB 3 和 NCX 的页列表。 [阅读系统规范](https://www.w3.org/TR/epub-rs-33/#sec-nav) · [读者反馈](https://github.com/edrlab/thorium-reader/issues/3449) · [Foliate 实现](https://github.com/johnfactotum/foliate-js/blob/main/epub.js) | 书籍提供页列表时，在目录里可选出版社标注的页码。保留罗马数字、非数字标签及重复标签的不同目标，允许返回原位置。 |
 | 对比度和文字显示 | renkun.reader 有正文颜色不易调整的反馈。Readium CSS 提供按语言使用系统字体的排版方案。 [阅读器反馈](https://github.com/rrfruit/read-vscode-e/issues/27) · [Readium 字体栈](https://readium.org/css/docs/CSS09-default_fonts.html) | 修复深色 VS Code 与浅色阅读主题混用时的工具栏配色。高对比度提高受出版社透明度影响的正文可读性，保留插图和固定版式。按段落语言选择已安装的东亚字体，字号和字体切换时保留代码的等宽字形。 |
 | EPUB 与 SVG 渲染 | EPUB 核心媒体类型包含 `application/font-sfnt`。SVG 规定用标题与说明为图形提供文本替代。CSS 定义了可选断行用的软连字符。 [EPUB 媒体类型](https://www.w3.org/TR/epub-33/#sec-core-media-types) · [SVG 标题与说明](https://www.w3.org/TR/SVG2/struct.html#DescriptionAndTitleElements) · [软连字符](https://www.w3.org/TR/css-text-3/#hyphenation) | 支持无扩展名的 SFNT 内嵌字体、合法 XHTML 空元素写法、SVG 标题及链接和图形目录标签。全文搜索可跨过软连字符匹配同一个词。 |
+
+## 0.4.0 对照与复核
+
+2026 年 12 月 3 日，三位 Codex 6.2 Astra Ultra 和三位 Codex 6.2 Sol Ultra 分别核对 Marketplace、开源实现和 EPUB 规范。此轮 Marketplace 快照包括 Office Viewer 4.2.3、Zovo 0.2.7、Book Reader 1.5.5、PDF & EPUB Book Reader 0.6.2、VSRead 1.0.7 和 renkun EPUB Reader 1.1.7。插件能力来自发布者说明和源码。Office Viewer 列入同机桌面对照。 [英文对照](../README.md#compared-with-other-vs-code-readers) · [中文对照](../README_zh.md#与主流-vs-code-epub-插件对照) · [测试与计时范围](testing.md)
+
+| 场景 | 上游用法 | Spine 验证 |
+| --- | --- | --- |
+| 搜索能否尽早使用 | Readium 的搜索设计按资源提供结果，可延后提供总数。foliate-js 可以按章节产生结果。 [Readium Search Service](https://readium.org/architecture/proposals/007-search-service.html) · [Foliate 源码](https://github.com/johnfactotum/foliate-js/blob/78914aef4466eb960965702401634c2cb348e9b1/view.js#L511-L521) | 查询持续扫描时可打开已有结果。追加内容保留键盘焦点，修改查询会取消旧任务。 |
+| 匹配词能否在正文定位 | Zovo 和 Thorium 都提供正文高亮，Zovo 支持 Enter 和 Shift+Enter 切换结果。 [Zovo](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader) · [Thorium](https://support.thoriumreader.com/hc/en-us/articles/26749951794460-Reading-Desktop#search) | 按段落列出结果。高亮跨行内标记、组合字符与软连字符的匹配，切换时滚到该行，保留原书正文结构。 |
+| 书签和插图能否在编辑器内复用 | PDF & EPUB Book Reader 提供 Markdown 导出。Book Reader 提供图片查看，Thorium 支持键盘缩放。 [Markdown 导出](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) · [图片查看](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) · [Thorium 变更记录](https://github.com/edrlab/thorium-reader/blob/develop/changelogs/CHANGELOG-v2.3.0.md) | 书签以阅读顺序分章复制。位图可在窄分屏放大，保留图注、原图链接和关闭后的阅读位置。 |
+| 技术 EPUB 能否保留原意 | MathML 3 定义公式括号和分隔符。EPUB 阅读系统规范规定重复线性章节的跳转与阅读位置。 [MathML 3](https://www.w3.org/TR/MathML3/chapter3.html#presm.mfenced) · [EPUB spine](https://www.w3.org/TR/epub-rs-33/#sec-spine) | 验证区间与函数公式、重复章节的独立书签与续读，以及出版商链接到首次线性章节。 |
+| 大目录与窄分屏 | Chromium 的性能指南建议在用户需要时创建初始不可见的 DOM。 [Chrome 性能指南](https://web.dev/articles/dom-size-and-interactivity#consider_an_additive_approach) | 目录收起时先请求正文。首次打开目录时构建目录和页码控件。生成样书覆盖 4,000 条目录和重开后的当前小节。 |

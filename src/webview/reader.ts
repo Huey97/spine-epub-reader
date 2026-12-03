@@ -200,6 +200,7 @@ function installContents(): void {
 }
 
 function updateToc(location: SectionLocation): void {
+  if (sidebarMode !== "contents") return;
   const chapter = tocButtons.get(sectionKey(location));
   const index = chapter && !frame.hidden ? surface.currentSection(chapter.map((row) => row.fragment)) : 0;
   const current = chapter?.[index]?.button;
@@ -207,7 +208,7 @@ function updateToc(location: SectionLocation): void {
   currentToc?.removeAttribute("aria-current");
   currentToc = current;
   currentToc?.setAttribute("aria-current", "location");
-  if (sidebarMode === "contents") currentToc?.scrollIntoView({ block: "nearest" });
+  currentToc?.scrollIntoView({ block: "nearest" });
 }
 
 function setSidebar(mode: Sidebar): void {
@@ -219,6 +220,7 @@ function setSidebar(mode: Sidebar): void {
   byId("sidebar-heading").textContent = t(mode === "search" ? "searchBook" : mode === "bookmarks" ? "bookmarks" : "contents");
   for (const [key, button] of Object.entries(sidebarButtons)) button.setAttribute("aria-expanded", String(mode === key));
   if (mode === "contents") {
+    if (!toc.firstElementChild) installContents();
     if (display) updateToc(display);
     currentToc?.scrollIntoView({ block: "nearest" });
   }
@@ -559,17 +561,16 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         document.querySelector(".previous-arrow")!.textContent = "›";
         document.querySelector(".next-arrow")!.textContent = "‹";
       }
-      installContents();
       showBookmarks(data.bookmarks ?? []);
       prefs = preferences(data.preferences);
       renderControls();
-      setSidebar(sidebarMode);
       let resume = lastPosition;
       if (!resume || !indices.has(sectionKey({ path: resume.path }))) resume = position(data.position);
       if (resume && !indices.has(sectionKey({ path: resume.path }))) resume = undefined;
       if (resume && !indices.has(sectionKey(resume))) delete resume.occurrence;
       const start = resume ?? book.sections.find((section) => section.linear);
       if (start) loadChapter({ path: start.path, occurrence: start.occurrence, position: resume });
+      setSidebar(sidebarMode);
       break;
     }
     case "chapter": {

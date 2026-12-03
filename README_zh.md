@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Huey97/spine-epub-reader/releases/download/v0.3.0/spine-epub-reader-0.3.0.vsix">下载 VSIX</a> · <a href="#为什么选-spine">为什么选 Spine</a> · <a href="#阅读">阅读</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">下载 VSIX</a> · <a href="#为什么选-spine">为什么选 Spine</a> · <a href="#阅读">阅读</a> ·
   <a href="#开发">开发</a> · <a href="README.md" lang="en">English</a>
 </p>
 
@@ -24,7 +24,7 @@
 
 使用带 Node.js 扩展宿主的 **VS Code 1.106+**。
 
-1. 从 [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/tag/v0.3.0) 下载 `spine-epub-reader-0.3.0.vsix`。
+1. 从 [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest) 下载 `spine-epub-reader-*.vsix`。
 2. 在命令面板运行 **从 VSIX 安装扩展…**（**Extensions: Install from VSIX…**），选择下载的文件。
 3. 从文件树打开 `.epub`，或运行 **Spine EPUB Reader: 打开 EPUB…**。
 
@@ -40,16 +40,14 @@
 
 ## 为什么选 Spine
 
-- **安装包 363 KiB，按需加载章节。** 在同一台 Linux 机器的 VS Code 上进行了一轮对照，打开同一本 74.3 MiB 图文 EPUB，Spine 0.3.0 首图耗时 325 毫秒，Office Viewer 4.2.3 耗时 2,624 毫秒。 [测试条件与数据](docs/testing.md#030-发布验证)
+- **安装包不到 400 KiB，按需加载章节。** 在同一台 Linux 机器的 VS Code 上进行了一轮对照，打开同一本 74.3 MiB 图文 EPUB，Spine 0.3.0 首图耗时 325 毫秒，Office Viewer 4.2.3 耗时 2,624 毫秒。 [测试条件与数据](docs/testing.md#030-发布验证)
 - **照顾技术书排版。** 正文可以直接选中。宽代码和表格能在页内横向滚动，支持嵌入字体、ruby 注音和 MathML 3，并保留公式中的括号与分隔符。
 - **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，结果随章节处理陆续出现。打开结果时，正文会高亮匹配文字。可按印刷页码跳转、就地查脚注并返回原段落。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
 - **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
 
-Office Viewer 能打开多种文档，VSRead 提供书架和分页，Zovo 支持分页和脚注预览。Spine 把按需加载、技术排版和段落级续读集成到专用的 VS Code 编辑器。 [功能与问题对照](docs/research.md)
-
 ## 阅读
 
-- **浏览长目录与正文引用。** 筛选目录时保留上级标题。点击指向折叠示例的引用，会展开示例并定位到对应内容。
+- **浏览长目录与正文引用。** 目录面板初始收起时，首次打开才生成章节列表和书籍页码菜单。筛选目录时保留上级标题。点击指向折叠示例的引用，会展开示例并定位到对应内容。
 - **就地查看注释和保存书签。** 标注的脚注可以在正文上方预览。每本书支持 100 个书签，可按章节复制为 Markdown。重开书籍时从上次阅读的段落继续。
 - **在分屏中看清插图。** 点击内嵌位图旁的 **放大** 查看图注与细节。按 Tab 进入插图查看区，用方向键平移，按 Esc 回到正文。
 - **调整阅读排版。** 可调整主题、字体、字号和行距，也可保留原书样式。
@@ -68,6 +66,19 @@ Spine 先读取书籍索引，再按需加载章节和资源。支持不超过 *
 章节加载失败时，可直接在阅读区重试，也可继续阅读下一章。
 
 EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩展宿主保存在本地。扩展会阻止书内脚本和远程嵌入资源，点击外部 HTTP 或 HTTPS 链接会在浏览器打开。扩展没有遥测。
+
+## 与主流 VS Code EPUB 插件对照
+
+| 插件 | 擅长的场景 | Spine 的优势 |
+| --- | --- | --- |
+| Office Viewer 4.2.3 | 打开多种文档格式，记住 EPUB 阅读进度。 | 专用 EPUB 编辑器按需加载章节。上方的同机 74.3 MiB 样书实测中，Spine 的首图更早显示。 [Office Viewer](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office) |
+| Zovo EPUB Viewer | 分页和滚动阅读、宽屏双栏、脚注预览、键盘切换搜索结果。 | Spine 可以保留原书 CSS、嵌入字体和内联 SVG，并缩放基础单页固定版式。 [Zovo 的功能与限制](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader) |
+| VSRead | 书架、分页和阅读历史。 | 正文可直接选中，宽代码和表格可在页内滚动，续读定位到段落。 [VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread) |
+| renkun EPUB Reader | 快捷键进入阅读器，提供书架与字体设置。 | EPUB 可直接作为 VS Code 编辑器标签打开，保留工作区搜索快捷键，并适配 VS Code 高对比度主题。 [renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader) |
+| Book Reader | 高亮、笔记、图片工具和朗读。 | Spine 侧重技术书排版和编辑器内查阅，支持逐步显示全书搜索结果及按印刷页码跳转。 [Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) |
+| PDF & EPUB Book Reader | 工作区书库，将标注和书签导出为 Markdown。 | Spine 可以在扫描全书时显示匹配结果，也能按章节把书签复制为 Markdown。 [PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) |
+
+[查看功能来源、公开问题与实现记录](docs/research.md)
 
 ## 开发
 

@@ -126,16 +126,16 @@ async function browserReader(t, options = {}) {
     }
     if (response && !page.isClosed()) await page.evaluate((data) => window.postMessage(data, "*"), response);
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((savedSidebar) => {
     window.acquireVsCodeApi = () => {
-      let transient;
+      let transient = savedSidebar ? { sidebar: savedSidebar } : undefined;
       return {
         getState: () => transient,
         setState: (value) => { transient = value; },
         postMessage: (message) => { void window.spineHostAction(message).catch(() => {}); },
       };
     };
-  });
+  }, options.savedSidebar);
   await page.goto(origin + (options.chinese ? "/zh" : "/en"));
   const text = page.frameLocator("#chapter");
   if (!options.error) {
@@ -591,6 +591,31 @@ test("Repeated spine entries can be bookmarked and resumed, and links open the f
   await atRepeat.waitFor();
   assert.equal(state.position.occurrence, 2);
   assert.ok(await paragraph.evaluate((node) => Math.abs(node.getBoundingClientRect().top) < 90));
+});
+
+test("A hidden Contents sidebar builds its links and page options on first use", async (t) => {
+  const references = Array.from({ length: 3996 }, (_, index) => ({
+    label: "Reference " + index, target: { path: paths.fixed }, children: [],
+  }));
+  const pages = references.map(({ label, target }) => ({ label, target }));
+  const bookInfo = { ...book.info, toc: [...book.info.toc, ...references], pages };
+  for (const options of [{ viewport: { width: 468, height: 780 } }, { savedSidebar: "search" }]) {
+    const { page, text } = await browserReader(t, { ...options, bookInfo });
+    const links = page.locator("#toc button");
+    const printedPages = page.locator("#publisher-page option");
+    assert.equal(await links.count(), 0);
+    assert.equal(await printedPages.count(), 0);
+    await text.locator("#para-24").evaluate((node) => node.scrollIntoView({ block: "start" }));
+    const toggle = page.locator("#contents-button");
+    await toggle.press("Enter");
+    await page.locator('#toc button[aria-current="location"]').filter({ hasText: "日志细节" }).waitFor();
+    assert.equal(await links.count(), 4000);
+    assert.equal(await printedPages.count(), pages.length);
+    await toggle.press("Enter");
+    await toggle.press("Enter");
+    assert.equal(await links.count(), 4000);
+    assert.equal(await toggle.evaluate((button) => button === document.activeElement), true);
+  }
 });
 
 test("Contents filtering keeps matching groups and does not load chapters until selected", async (t) => {
