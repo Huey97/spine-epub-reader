@@ -169,6 +169,20 @@ test("Chapter keeps code, table, ruby and math, and resolves relative CSS and Un
   assert.equal(chapter.assets[0].bytes.constructor, Uint8Array);
 });
 
+test("MathML fences preserve grouping, separators and searchable notation", async (t) => {
+  const book = await open(t, { extra: `<math xmlns="http://www.w3.org/1998/Math/MathML">
+    <mfenced id="interval" open="[" separators=" ; 🞄 ">
+      <mn>1</mn><mn>2</mn><mn>3</mn><mfenced><mn>4</mn><mn>5</mn></mfenced>
+    </mfenced></math>
+    <math xmlns="http://www.w3.org/1998/Math/MathML"><mfenced open="" close="" separators=""><mn>67</mn><mn>89</mn></mfenced></math>
+    <math xmlns="http://www.w3.org/1998/Math/MathML"><mfenced/></math>` });
+  const { markup } = await book.chapter(paths.first);
+  assert.ok(markup.includes('<mrow id="interval"><mo fence="true">[</mo><mrow><mn>1</mn><mo separator="true">;</mo>'));
+  assert.ok(markup.includes('<mrow><mo fence="true">(</mo><mo fence="true">)</mo></mrow>'));
+  assert.equal((await book.search("[1;2🞄3🞄(4,5))")).hits.length, 1);
+  assert.equal((await book.search("6789")).hits.length, 1);
+});
+
 test("XML shorthand in declared XHTML preserves chapter contents, search anchors and navigation", async (t) => {
   const entries = testEntries();
   const path = "OPS/Text/chapter-data";

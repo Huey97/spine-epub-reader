@@ -71,6 +71,36 @@ function qualified(attribute: Html.Element["attrs"][number]): string {
   return attribute.prefix ? attribute.prefix + ":" + attribute.name : attribute.name;
 }
 
+// MathML 3 defines mfenced in terms of the mrow and mo elements supported by Chromium.
+function expandMathFences(node: Html.Element): void {
+  const attribute = (name: string, fallback: string) => node.attrs.find((attr) => attr.name === name)?.value ?? fallback;
+  const separators = Array.from(attribute("separators", ",").replace(/[\t\n\r ]/g, ""));
+  const children = htmlElements(node);
+  function operator(text: string, role: "fence" | "separator"): Html.Element {
+    const element = defaultTreeAdapter.createElement("mo", node.namespaceURI, [{ name: role, value: "true" }]);
+    defaultTreeAdapter.insertText(element, text);
+    return element;
+  }
+
+  node.nodeName = node.tagName = "mrow";
+  node.childNodes = [];
+  const open = attribute("open", "(").trim();
+  const close = attribute("close", ")").trim();
+  if (open) defaultTreeAdapter.appendChild(node, operator(open, "fence"));
+  if (children.length) {
+    const group = defaultTreeAdapter.createElement("mrow", node.namespaceURI, []);
+    defaultTreeAdapter.appendChild(node, group);
+    for (const [index, child] of children.entries()) {
+      if (index > 0 && separators.length) {
+        const separator = separators[Math.min(index - 1, separators.length - 1)]!;
+        defaultTreeAdapter.appendChild(group, operator(separator, "separator"));
+      }
+      defaultTreeAdapter.appendChild(group, child);
+    }
+  }
+  if (close) defaultTreeAdapter.appendChild(node, operator(close, "fence"));
+}
+
 function hasSemantic(node: Html.Element, attribute: string, tokens: Set<string>): boolean {
   return node.attrs.some((attr) => qualified(attr) === attribute && attr.value.split(/\s+/).some((token) => tokens.has(token)));
 }
@@ -164,6 +194,10 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
         }
         if (searchable) appendText(block, node.value);
       } else if ("tagName" in node) {
+        if (node.namespaceURI === mathNamespace && node.tagName === "mfenced") {
+          if (node.childNodes.length > maxNodes - nodeCount) throw new BookError("archiveLimit");
+          expandMathFences(node);
+        }
         const tag = node.tagName.toLowerCase();
         const itemBase = baseFor(base, node);
         const isSvg = node.namespaceURI === svgNamespace;
