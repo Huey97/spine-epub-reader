@@ -614,6 +614,39 @@ test("Narrow split editor keeps long code and tables scrollable and the selected
   assert.deepEqual(state.errors, []);
 });
 
+test("Publisher tables reflow technical column headings without widening a zoomed chapter", async (t) => {
+  const entries = testEntries({
+    extra: '<table id="parameters" style="display:table"><thead><tr>' +
+      '<th>Key</th><th><code>snapshot_record_identifier</code></th><th><code>transaction_visibility_boundary</code></th>' +
+      '</tr></thead><tbody><tr><td>1</td><td>17</td><td>24</td></tr></tbody></table>',
+  });
+  const input = await Epub.open(await fixtureBytes(entries), "publisher-table-headings");
+  t.after(() => input.dispose());
+  const { page, text } = await browserReader(t, { book: input, viewport: { width: 452, height: 590 } });
+  await page.locator("#appearance-button").click();
+  await page.locator("#size").fill("160");
+  await page.locator("#appearance-button").click();
+  const table = text.locator("#parameters");
+  const geometry = await table.evaluate((node) => {
+    const root = node.ownerDocument.documentElement;
+    return {
+      display: getComputedStyle(node).display,
+      frameWidth: root.clientWidth,
+      frameContent: root.scrollWidth,
+      tableWidth: node.clientWidth,
+      tableContent: node.scrollWidth,
+      headingLines: [...node.querySelectorAll("th code")].map((code) => code.getClientRects().length),
+    };
+  });
+  assert.equal(geometry.display, "table");
+  assert.ok(geometry.frameContent <= geometry.frameWidth + 1);
+  assert.ok(geometry.tableContent <= geometry.tableWidth + 1);
+  assert.ok(geometry.headingLines.every((count) => count > 1));
+  assert.deepEqual(await table.getByRole("columnheader").allTextContents(),
+    ["Key", "snapshot_record_identifier", "transaction_visibility_boundary"]);
+  assert.deepEqual(await table.getByRole("cell").allTextContents(), ["1", "17", "24"]);
+});
+
 test("A narrow sidebar closes from its header or a click on the page", async (t) => {
   const { page } = await browserReader(t, { viewport: { width: 468, height: 720 } });
   const contents = page.getByRole("button", { name: "Contents", exact: true });
