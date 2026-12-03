@@ -2,11 +2,11 @@ import { collapseSearchSpacing, passageSpacingElements } from "../search-text";
 
 type Piece = Text | " ";
 
-function* piecesInside(element: Element): Generator<Piece | null> {
-  for (const child of element.childNodes) yield* piecesOf(child);
+function* piecesInside(element: Element, includeRuby: boolean): Generator<Piece | null> {
+  for (const child of element.childNodes) yield* piecesOf(child, includeRuby);
 }
 
-function* piecesOf(node: Node): Generator<Piece | null> {
+function* piecesOf(node: Node, includeRuby: boolean): Generator<Piece | null> {
   if (node.nodeType === Node.TEXT_NODE) {
     yield node as Text;
   } else if (node.nodeType === Node.ELEMENT_NODE) {
@@ -16,19 +16,20 @@ function* piecesOf(node: Node): Generator<Piece | null> {
       return;
     }
     if (element.hasAttribute("data-spine-image-placeholder") ||
+        element.localName === "rp" || (!includeRuby && element.localName === "rt") ||
         (element.namespaceURI === "http://www.w3.org/2000/svg" && ["title", "desc"].includes(element.localName))) return;
     const spacing = passageSpacingElements.has(element.localName);
     if (spacing) yield " ";
-    yield* piecesInside(element);
+    yield* piecesInside(element, includeRuby);
     if (spacing) yield " ";
   }
 }
 
-function* afterLooseText(anchor: Element): Generator<Piece> {
+function* afterLooseText(anchor: Element, includeRuby: boolean): Generator<Piece> {
   // The synthetic span anchors the first text node; subsequent inline text stays in place.
   for (let element: Element | null = anchor; element && element !== anchor.ownerDocument.body; element = element.parentElement) {
     for (let next = element.nextSibling; next; next = next.nextSibling) {
-      for (const piece of piecesOf(next)) {
+      for (const piece of piecesOf(next, includeRuby)) {
         if (piece === null) return;
         yield piece;
       }
@@ -94,9 +95,9 @@ function matchRanges(element: Element, pieces: readonly Piece[], match: string):
   return ranges;
 }
 
-export function findSearchRanges(element: Element, match: string): Range[] {
+function rangesInPassage(element: Element, match: string, includeRuby: boolean): Range[] {
   const pieces: Piece[] = [];
-  for (const piece of piecesInside(element)) {
+  for (const piece of piecesInside(element, includeRuby)) {
     if (piece !== null) {
       pieces.push(piece);
     } else {
@@ -106,7 +107,12 @@ export function findSearchRanges(element: Element, match: string): Range[] {
     }
   }
   if (element.localName === "span") {
-    for (const piece of afterLooseText(element)) pieces.push(piece);
+    for (const piece of afterLooseText(element, includeRuby)) pieces.push(piece);
   }
   return matchRanges(element, pieces, match);
+}
+
+export function findSearchRanges(element: Element, match: string): Range[] {
+  const base = rangesInPassage(element, match, false);
+  return base.length ? base : rangesInPassage(element, match, true);
 }

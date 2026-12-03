@@ -131,7 +131,10 @@ interface ParsedChapter {
 export interface SearchPassage {
   block: number;
   text: string;
+  rubyText?: string;
 }
+
+type SearchText = "base" | "ruby" | "none";
 
 function parseChapter(source: string, path: string, xhtml: boolean, search = false): ParsedChapter {
   const root = parseContent(source, xhtml, false);
@@ -149,14 +152,19 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
   let looseBlock: number | undefined;
   let currentPassage: ParsedChapter["passages"][number] | undefined;
 
-  function appendText(block: number, text: string): void {
+  function appendText(block: number, text: string, kind: SearchText): void {
     const anchor = block || looseBlock;
-    if (!search || anchor === undefined) return;
+    if (!search || anchor === undefined || kind === "none") return;
     if (currentPassage?.block !== anchor) {
       currentPassage = { block: anchor, text: "" };
       passages.push(currentPassage);
     }
-    currentPassage.text += text;
+    if (kind === "ruby") {
+      currentPassage.rubyText ??= currentPassage.text;
+    } else {
+      currentPassage.text += text;
+    }
+    if (currentPassage.rubyText !== undefined) currentPassage.rubyText += text;
   }
 
   function closePassage(): void {
@@ -176,7 +184,7 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
     }
   }
 
-  function filter(parent: Html.Element, base: string, depth: number, block: number, searchable = true): Html.ChildNode[] {
+  function filter(parent: Html.Element, base: string, depth: number, block: number, kind: SearchText = "base"): Html.ChildNode[] {
     if (depth >= maxDepth) return [];
     const kept: Html.ChildNode[] = [];
     for (const node of parent.childNodes) {
@@ -192,7 +200,7 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
         } else {
           kept.push(node);
         }
-        if (searchable) appendText(block, node.value);
+        appendText(block, node.value, kind);
       } else if ("tagName" in node) {
         if (node.namespaceURI === mathNamespace && node.tagName === "mfenced") {
           if (node.childNodes.length > maxNodes - nodeCount) throw new BookError("archiveLimit");
@@ -212,7 +220,7 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
         const attributes = isSvg ? svgAttributes : node.namespaceURI === mathNamespace ? mathAttributes : htmlAttributes;
         const tags = isSvg ? svgTags : node.namespaceURI === mathNamespace ? mathTags : reflowTags;
         if (!tags.has(tag)) {
-          kept.push(...filter(node, itemBase, depth + 1, block, searchable));
+          kept.push(...filter(node, itemBase, depth + 1, block, kind));
           continue;
         }
 
@@ -254,12 +262,14 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
         if (marker !== block) {
           closePassage();
           node.attrs.push({ name: "data-spine-block", value: String(marker) });
-        } else if (searchable && passageSpacingElements.has(tag)) appendText(block, " ");
+        } else if (passageSpacingElements.has(tag)) appendText(block, " ", kind);
+        // Readings can be searched without interrupting phrases through the ruby base.
+        const childKind = kind === "none" || description || tag === "rp" ? "none" : tag === "rt" ? "ruby" : kind;
         nodes.push({ node, base: itemBase });
-        node.childNodes = filter(node, itemBase, depth + 1, marker, searchable && !description);
+        node.childNodes = filter(node, itemBase, depth + 1, marker, childKind);
         for (const child of node.childNodes) child.parentNode = node;
         if (marker !== block) closePassage();
-        else if (searchable && passageSpacingElements.has(tag)) appendText(block, " ");
+        else if (passageSpacingElements.has(tag)) appendText(block, " ", kind);
         kept.push(node);
       }
     }
@@ -274,20 +284,24 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
 
 export function searchPassages(source: string, path: string, xhtml: boolean): SearchPassage[] {
   const { passages } = parseChapter(source, path, xhtml, true);
-  for (const passage of passages) passage.text = normalizeText(passage.text);
-  return passages.filter((passage) => passage.text.length > 0);
+  for (const passage of passages) {
+    passage.text = normalizeText(passage.text);
+    if (passage.rubyText !== undefined) passage.rubyText = normalizeText(passage.rubyText);
+  }
+  return passages.filter((passage) => passage.text.length > 0 || passage.rubyText);
 }
 
 export function chapterHits(passages: readonly SearchPassage[], path: string, query: RegExp, limit: number): SearchHit[] {
   const hits: SearchHit[] = [];
   const matched = new Set<number>();
-  for (const { block, text } of passages) {
+  for (const { block, text, rubyText } of passages) {
     if (matched.has(block)) continue;
-    const match = query.exec(text);
+    const match = query.exec(text) ?? (rubyText ? query.exec(rubyText) : null);
     if (!match) continue;
+    const source = match.input;
     const start = Math.max(0, match.index - 48);
-    const end = Math.min(text.length, match.index + match[0].length + 78);
-    const excerpt = (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+    const end = Math.min(source.length, match.index + match[0].length + 78);
+    const excerpt = (start ? "…" : "") + source.slice(start, end) + (end < source.length ? "…" : "");
     hits.push({ path, block, excerpt, matchStart: match.index - start + Number(start > 0), matchLength: match[0].length });
     matched.add(block);
     if (hits.length >= limit) break;

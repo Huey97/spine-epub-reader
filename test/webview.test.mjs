@@ -647,6 +647,35 @@ test("Search highlights only the selected words across inline markup and normali
   assert.deepEqual(state.errors, []);
 });
 
+test("Search follows ruby base text across annotations and can find the reading itself", async (t) => {
+  const entries = testEntries({
+    extra: '<p id="ruby-search">The <ruby>東京<rp>（</rp><rt>とうきょう</rt><rp>）</rp></ruby> Tower closes at six.</p>',
+  });
+  const rubyBook = await Epub.open(await fixtureBytes(entries), "ruby-search");
+  t.after(() => rubyBook.dispose());
+  const { page, text } = await browserReader(t, { book: rubyBook });
+  const input = page.locator("#search-input");
+  const result = page.locator("#search-results button");
+  const passage = text.locator("#ruby-search");
+  await page.locator("#search-button").click();
+  for (const [query, expected] of [
+    ["東京 Tower", [["東京", "ruby"], [" Tower", "p"]]],
+    ["とうきょう", [["とうきょう", "rt"]]],
+  ]) {
+    await input.fill(query);
+    await input.press("Enter");
+    assert.equal(await result.locator("mark").innerText(), query);
+    await result.click();
+    const ranges = await passage.evaluate((node) =>
+      Array.from(CSS.highlights.get("spine-search-match") ?? [], (range) =>
+        [range.toString(), range.startContainer.parentElement.localName, node.contains(range.startContainer)]));
+    assert.deepEqual(ranges, expected.map(([value, element]) => [value, element, true]));
+  }
+  await input.fill("（");
+  await input.press("Enter");
+  await page.getByText("No matching passages.", { exact: true }).waitFor();
+});
+
 test("Search shortcuts distinguish the book and workspace, and book matches have a live status", async (t) => {
   const { page, text, state } = await browserReader(t);
   const contents = page.locator("#contents-button");

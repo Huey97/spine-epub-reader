@@ -103,7 +103,8 @@ export class Epub {
           const bytes = await this.archive.read(path, maxChapterText, signal);
           if (signal?.aborted || this.closed) break;
           passages = searchPassages(decodeText(bytes), path, this.publication.xhtml.has(path));
-          const weight = passages.reduce((sum, passage) => sum + passage.text.length * 2 + 64, 0);
+          const weight = passages.reduce((sum, { text, rubyText }) =>
+            sum + (text.length + (rubyText?.length ?? 0)) * 2 + 64, 0);
           if (this.searchCache.size < maxSearchCacheEntries && this.searchCacheBytes + weight <= maxSearchCacheBytes &&
               !this.searchCache.has(path)) {
             this.searchCache.set(path, passages);
