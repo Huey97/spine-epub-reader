@@ -56,6 +56,7 @@ Office Viewer handles many document formats, VSRead offers a bookshelf and pagin
 | Action | Shortcut |
 | --- | --- |
 | Find text in the book | **Ctrl+F** or **Cmd+F** |
+| Step through results from the search field | **Enter** or **Shift+Enter** after matches appear |
 | Previous or next chapter | **Left** or **Right** with the page focused, following the book’s reading direction |
 | Close the current footnote, appearance panel, or sidebar | **Esc** |
 

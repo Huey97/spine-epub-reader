@@ -112,6 +112,7 @@ button:disabled { opacity: .45; }
 #search-status { margin: 10px 5px; color: var(--muted); }
 #search-status:empty { margin: 0; }
 #search-results button { border-block-end: 1px solid var(--rule); border-radius: 3px; padding: 7px; }
+#search-results button[aria-current="true"] { background: var(--hover); border-inline-start-color: var(--accent); }
 #search-results small { display: block; color: var(--muted); margin-block-end: 3px; }
 #search-results mark { background: var(--hover); color: inherit; font-weight: 650; }
 #bookmarks-list { margin: 8px 0 0; padding: 0; list-style: none; }

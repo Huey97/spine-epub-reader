@@ -453,6 +453,26 @@ test("A search result opens while the search is running and keeps keyboard focus
   assert.equal(await result.evaluate((button) => button === document.activeElement), true);
 });
 
+test("Enter and Shift+Enter step through the same search without starting another scan", async (t) => {
+  const { page, state } = await browserReader(t);
+  await page.locator("#search-button").click();
+  const input = page.locator("#search-input");
+  const buttons = page.locator("#search-results button");
+  await input.fill("事务日志经过检查点");
+  await input.press("Enter");
+  await page.getByText("46 matching passages.", { exact: true }).waitFor();
+  await input.press("Enter");
+  assert.equal(await buttons.nth(0).getAttribute("aria-current"), "true");
+  await input.press("Enter");
+  assert.equal(await buttons.nth(1).getAttribute("aria-current"), "true");
+  await input.press("Shift+Enter");
+  assert.equal(await buttons.nth(0).getAttribute("aria-current"), "true");
+  await input.press("Shift+Enter");
+  assert.equal(await buttons.last().getAttribute("aria-current"), "true");
+  assert.equal(await input.evaluate((node) => document.activeElement === node), true);
+  assert.equal(state.messages.filter((message) => message.type === "search").length, 1);
+});
+
 test("The current nested contents entry follows scrolled and restored reading positions", async (t) => {
   const { page, text } = await browserReader(t);
   const current = page.locator('#toc button[aria-current="location"]');

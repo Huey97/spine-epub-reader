@@ -395,7 +395,12 @@ function appendHits(hits: SearchHit[]): void {
     const matchedText = hit.excerpt.slice(hit.matchStart, end);
     match.textContent = matchedText;
     button.append(chapter, hit.excerpt.slice(0, hit.matchStart), match, hit.excerpt.slice(end));
-    button.addEventListener("click", () => navigateFromSidebar({ path: hit.path, hit: { block: hit.block, text: matchedText } }));
+    button.addEventListener("click", () => {
+      searchResults.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+      button.setAttribute("aria-current", "true");
+      button.scrollIntoView({ block: "nearest" });
+      navigateFromSidebar({ path: hit.path, hit: { block: hit.block, text: matchedText } });
+    });
     item.append(button);
     list.append(item);
   }
@@ -478,12 +483,24 @@ publisherPages.addEventListener("submit", (event) => {
 byId<HTMLFormElement>("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const query = searchInput.value.trim();
-  if (!query) return;
+  if (!query || (searching && query === activeSearch)) return;
   activeSearch = query;
   searching = true;
   searchStatus.textContent = t("searching");
   searchResults.replaceChildren();
   vscode.postMessage({ type: "search", query, id: ++searchId });
+});
+searchInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+    searchInput.value.trim() !== activeSearch) return;
+  const buttons = Array.from(searchResults.querySelectorAll("button"));
+  if (!buttons.length) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const current = buttons.findIndex((button) => button.hasAttribute("aria-current"));
+  const next = current < 0 ? (event.shiftKey ? buttons.length - 1 : 0) :
+    (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+  buttons[next]?.click();
 });
 searchInput.addEventListener("input", () => {
   if (searchInput.value.trim() === activeSearch) return;
