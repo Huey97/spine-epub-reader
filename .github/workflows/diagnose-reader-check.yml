@@ -1,0 +1,23 @@
+name: Diagnose the reader check
+on:
+  push:
+    branches: [diagnose-reader-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Read errors from the reported job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/144151373157/logs" > "$RUNNER_TEMP/job.log"
+          cleaned="$RUNNER_TEMP/job-clean.log"
+          sed -E 's/\x1B\[[0-9;]*[mK]//g' "$RUNNER_TEMP/job.log" > "$cleaned"
+          grep -Ei '✖|test at|AssertionError|TimeoutError|^.{0,45}(Expected|actual:|not ok|TypeError|Error:)' "$cleaned" |
+            tail -20 | cut -c 31-500 | while IFS= read -r line; do
+              printf '::notice::%s\n' "$line"
+            done
