@@ -5,9 +5,6 @@
   --muted: var(--vscode-descriptionForeground, #5a5751);
   --accent: var(--vscode-textLink-foreground, #275c55);
   --focus: var(--vscode-focusBorder, #297d72);
-  --rule: color-mix(in srgb, var(--ink) 15%, var(--surface));
-  --chrome: color-mix(in srgb, var(--ink) 4%, var(--surface));
-  --hover: color-mix(in srgb, var(--accent) 12%, var(--chrome));
 }
 body[data-theme="light"] {
   color-scheme: light;
@@ -21,12 +18,15 @@ body[data-theme="dark"] {
   color-scheme: dark;
   --surface: #1d2224; --ink: #e0e5e2; --muted: #aebbb7; --accent: #91d2c0; --focus: #90d5c4;
 }
-body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
-body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+body:where(.vscode-dark, .vscode-high-contrast) { color-scheme: dark; }
+body:where(.vscode-light, .vscode-high-contrast-light) { color-scheme: light; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 body {
+  --rule: color-mix(in srgb, var(--ink) 15%, var(--surface));
+  --chrome: color-mix(in srgb, var(--ink) 4%, var(--surface));
+  --hover: color-mix(in srgb, var(--accent) 12%, var(--chrome));
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: 0;
@@ -106,6 +106,7 @@ button:disabled { opacity: .45; }
 }
 #search-form button, #reset { border-color: var(--rule); }
 #search-status { margin: 10px 5px; color: var(--muted); }
+#search-status:empty { margin: 0; }
 #search-results button { border-block-end: 1px solid var(--rule); border-radius: 3px; padding: 7px; }
 #search-results small { display: block; color: var(--muted); margin-block-end: 3px; }
 #bookmarks-list { margin: 8px 0 0; padding: 0; list-style: none; }
