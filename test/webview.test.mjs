@@ -707,14 +707,23 @@ test("Publisher tables reflow technical column headings without widening a zoome
   });
   assert.equal(copied, "snapshot_record_identifier");
   await page.locator("#search-button").click();
-  await page.locator("#search-input").fill(copied);
+  const lastHeader = "transaction_visibility_boundary";
+  await page.locator("#search-input").fill(lastHeader);
   await page.locator("#search-input").press("Enter");
   await page.locator("#search-results button").first().click();
   await page.waitForFunction((term) => {
     const frame = document.querySelector("#chapter");
     const match = frame.contentWindow.CSS.highlights.get("spine-search-match");
     return [...(match ?? [])].map((range) => range.toString()).join("") === term;
-  }, copied);
+  }, lastHeader);
+  const visible = await table.evaluate((node) => {
+    const scroller = node.parentElement;
+    const bounds = scroller.getBoundingClientRect();
+    const ranges = node.ownerDocument.defaultView.CSS.highlights.get("spine-search-match");
+    const rects = [...ranges].flatMap((range) => [...range.getClientRects()]).filter((rect) => rect.width);
+    return scroller.scrollLeft > 0 && rects.every((rect) => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1);
+  });
+  assert.ok(visible, "search reveals the complete rightmost header inside the local scroller");
 });
 
 test("A narrow sidebar closes from its header or a click on the page", async (t) => {

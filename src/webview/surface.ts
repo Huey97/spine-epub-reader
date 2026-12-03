@@ -706,13 +706,15 @@ export class Surface {
   private centerMatch(range: Range): boolean {
     let rect = this.matchRect(range);
     if (!rect) return false;
-    const overflow = range.startContainer.parentElement?.closest<HTMLElement>("pre, table");
-    if (overflow && overflow.scrollWidth > overflow.clientWidth) {
+    const scrollContainers = "pre, table, [data-spine-table-scroll]";
+    for (let overflow = range.startContainer.parentElement?.closest<HTMLElement>(scrollContainers); overflow;
+      overflow = overflow.parentElement?.closest<HTMLElement>(scrollContainers)) {
+      if (overflow.scrollWidth <= overflow.clientWidth) continue;
       const bounds = overflow.getBoundingClientRect();
       if (rect.left < bounds.left || rect.right > bounds.right) {
         const offset = rect.left - bounds.left + (rect.width - bounds.width) / 2;
         overflow.scrollBy({ left: offset / (overflow.currentCSSZoom ?? 1), behavior: "instant" });
-        if (this.horizontalFlow) rect = this.matchRect(range) ?? rect;
+        rect = this.matchRect(range) ?? rect;
       }
     }
     const center = this.scrollPosition + this.blockStart(rect) + this.blockSize(rect) / 2;
