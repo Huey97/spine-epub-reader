@@ -185,6 +185,7 @@ export function largeEntries(count = 72) {
   entries["OPS/nav.xhtml"] = xhtml('<nav epub:type="toc"><ol>' + toc.join("") + '</ol></nav>');
   entries["OPS/book.opf"] = '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="id" version="3.0">' +
     '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">fixture-large</dc:identifier><dc:language>en</dc:language>' +
-    '<dc:title>Illustrated reference</dc:title></metadata><manifest>' + manifest.join("") + '</manifest><spine>' + spine.join("") + '</spine></package>';
+    '<dc:title>Illustrated reference</dc:title><meta property="dcterms:modified">2026-12-01T00:00:00Z</meta>' +
+    '</metadata><manifest>' + manifest.join("") + '</manifest><spine>' + spine.join("") + '</spine></package>';
   return entries;
 }

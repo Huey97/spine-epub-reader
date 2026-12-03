@@ -83,6 +83,8 @@ Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Co
 
 用仓库中的命令再测一轮，三本书的中位数范围分别为 Spine 304–320 ms、Zovo 277–285 ms、Office Viewer 672–724 ms。此处计的是启动阅读到封面解码的耗时。完整的 DAISY 无障碍评测各有独立判据。 [DAISY 评测方法](https://epubtest.org/participate)
 
+用 W3C 的 EPUBCheck 5.4.0 验证测试输入。Visual Adjustments 和 Mathematics 样书无错误或警告。Basic Functionality 原版的导航文档报告两个 ARIA 属性校验错误，三款扩展均能打开原文件。自制大图样书补上必需的 `dcterms:modified` 元数据后无错误或警告。首轮大图测速使用补齐元数据前的同一份样书，章节和图片内容一致。 [EPUBCheck](https://www.w3.org/publishing/epubcheck/)
+
 ## 复测命令
 
 0.5.0 的安装回归在真实 VS Code 中切换 Light Modern 与 Dark Modern，检查书页背景随编辑器主题变化时能否保留当前段落。README 的两套演示使用 896 × 640 的窗口，以 2 倍像素密度原生录制。浏览器另测了窄宽窗口、深浅主题和减少动态效果时的图片选择及显示比例。
