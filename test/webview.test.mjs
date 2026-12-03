@@ -801,6 +801,51 @@ test("The current nested contents entry follows scrolled and restored reading po
   await restored.page.locator('#toc button[aria-current="location"]').filter({ hasText: "日志细节" }).waitFor();
 });
 
+test("Resizing the editor near the end of a chapter keeps the original reading position", async (t) => {
+  const shortChapter = await Epub.open(await fixtureBytes(testEntries()), "short chapter");
+  t.after(() => shortChapter.dispose());
+  const viewport = { width: 700, height: 360 };
+  const { page, text } = await browserReader(t, { book: shortChapter, viewport });
+  const paragraph = text.locator("#para-41");
+  const block = Number(await paragraph.getAttribute("data-spine-block"));
+  const position = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("spine-test-state")).position);
+  const top = () => paragraph.evaluate((node) => node.getBoundingClientRect().top);
+  const waitForPosition = (expected) => page.waitForFunction((expected) => {
+    return JSON.parse(sessionStorage.getItem("spine-test-state")).position?.block === expected;
+  }, expected);
+  const waitForLayout = () => page.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }));
+  await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await waitForPosition(block);
+  assert.ok(Math.abs(await top()) < 2);
+
+  await page.setViewportSize({ ...viewport, height: 1100 });
+  await waitForLayout();
+  assert.ok(await top() > 100, "the taller editor reaches the chapter bottom before the original passage reaches the top");
+  assert.equal((await position()).block, block);
+
+  await page.setViewportSize(viewport);
+  await waitForLayout();
+  assert.ok(Math.abs(await top()) < 2, "returning to the shorter editor restores the original passage");
+
+  await page.setViewportSize({ ...viewport, height: 1100 });
+  await waitForLayout();
+  assert.equal((await position()).block, block);
+  await page.reload();
+  await paragraph.waitFor();
+  await waitForLayout();
+  assert.equal((await position()).block, block);
+
+  const earlier = text.locator("#para-12");
+  const earlierBlock = Number(await earlier.getAttribute("data-spine-block"));
+  await earlier.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await waitForPosition(earlierBlock);
+  await page.setViewportSize(viewport);
+  await waitForLayout();
+  assert.ok(Math.abs(await earlier.evaluate((node) => node.getBoundingClientRect().top)) < 2);
+});
+
 test("Repeated spine entries can be bookmarked and resumed, and links open the first occurrence", async (t) => {
   const repeated = await Epub.open(await fixtureBytes(repeatedSpineEntries()), "repeated chapters");
   t.after(() => repeated.dispose());

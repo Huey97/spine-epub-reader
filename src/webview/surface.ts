@@ -194,6 +194,7 @@ export class Surface {
   private prefs?: Preferences;
   private highlightFallback?: HTMLElement;
   private jumpAnchor?: { fragment: string; top: number };
+  private clampedPosition?: Position;
   private layoutVersion = 0;
 
   private constructor(private readonly frame: HTMLIFrameElement, private readonly language: Language, calls: Callbacks) {
@@ -287,6 +288,7 @@ export class Surface {
     this.blocks.clear();
     this.markers = [];
     this.chapter = undefined;
+    this.clampedPosition = undefined;
     this.frame.hidden = true;
     this.doc.body.replaceChildren();
     this.sheets.textContent = "";
@@ -337,7 +339,8 @@ export class Surface {
       const settle = Promise.all([visibleFonts, ...images]);
       const timeout = new Promise((resolve) => setTimeout(resolve, 800));
       void Promise.race([settle, timeout]).then(() => {
-        if (this.layoutVersion === version && Math.abs(this.scrollTop - initial) < 2) this.jump(destination);
+        if (this.layoutVersion === version && (Math.abs(this.scrollTop - initial) < 2 ||
+            (this.clampedPosition && this.maxScroll - this.scrollTop <= 1))) this.jump(destination);
       });
     }
   }
@@ -540,6 +543,7 @@ export class Surface {
   jump(destination: Destination): void {
     this.layoutVersion++;
     this.jumpAnchor = undefined;
+    this.clampedPosition = undefined;
     this.clearSearchHighlight();
     if (destination.hit) {
       const target = this.blocks.get(destination.hit.block);
@@ -667,7 +671,10 @@ export class Surface {
   capture(): Position | undefined {
     if (!this.chapter || this.frame.hidden) return;
     const y = this.scrollTop;
-    const fraction = this.maxScroll > 0 ? Math.min(1, Math.max(0, y / this.maxScroll)) : 1;
+    const max = this.maxScroll;
+    if (this.clampedPosition && max - y <= 1) return { ...this.clampedPosition };
+    this.clampedPosition = undefined;
+    const fraction = max > 0 ? Math.min(1, Math.max(0, y / max)) : 1;
     let low = 0;
     let high = this.markers.length;
     while (low < high) {
@@ -694,7 +701,9 @@ export class Surface {
     const top = rect?.height
       ? this.scrollTop + rect.top + saved.offset * rect.height - 12
       : this.maxScroll * saved.fraction;
-    this.win.scrollTo(0, Math.max(0, top));
+    this.win.scrollTo({ left: 0, top: Math.max(0, top), behavior: "instant" });
+    // Keep the passage when the viewport reaches the chapter end before the anchor reaches the top.
+    this.clampedPosition = rect?.height && top - this.scrollTop > 1 ? saved : undefined;
   }
 
   progress(): number {
