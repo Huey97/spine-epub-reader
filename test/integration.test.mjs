@@ -183,7 +183,7 @@ test("The installed extension details decode the README icon and recording",
       });
       assert.ok(loaded, `Extension details could not decode ${filename}`);
     }
-    for (const [label, path] of [["Still image", "/docs/reader.png"], ["简体中文", "/README_zh.md"]]) {
+    for (const [label, path] of [["Light Modern", "/docs/reader.png"], ["Dark Modern", "/docs/reader-dark.png"], ["简体中文", "/README_zh.md"]]) {
       const url = new URL(await readme.getByRole("link", { name: label, exact: true }).getAttribute("href"));
       assert.equal(url.protocol, "https:");
       assert.ok(url.pathname.endsWith(path));
@@ -209,6 +209,32 @@ test("VS Code mouse scrolling crosses a page edge in both directions",
     await page.mouse.wheel(0, -160);
     await text.locator("#start").waitFor();
     assert.ok(await text.locator("html").evaluate((root) => root.scrollHeight - root.clientHeight - scrollY <= 2));
+  },
+);
+
+test("The installed reader follows VS Code light and dark themes at the same passage",
+  { skip: !desktop, timeout: 60_000 }, async (t) => {
+    const isolate = await profile(t);
+    const filename = "Theme sample.epub";
+    await writeFixture(join(isolate.workspace, filename));
+    const { page } = await launch(isolate);
+    await fileInQuickOpen(page, filename);
+    const reader = await readerFrame(page);
+    const text = reader.frameLocator("#chapter");
+    const paragraph = text.locator("#para-18");
+    await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    const originalTop = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
+    const settingsPath = join(isolate.user, "User", "settings.json");
+    const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+
+    for (const [theme, paper] of [["Default Dark Modern", "rgb(31, 31, 31)"], ["Default Light Modern", "rgb(255, 255, 255)"]]) {
+      await writeFile(settingsPath, JSON.stringify({ ...settings, "workbench.colorTheme": theme }));
+      await waitFor(async () => {
+        const background = await text.locator("html").evaluate((node) => getComputedStyle(node).backgroundColor);
+        const top = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
+        return background === paper && Math.abs(top - originalTop) < 20;
+      }, `Changing to ${theme} did not update the reading paper at the saved passage`);
+    }
   },
 );
 

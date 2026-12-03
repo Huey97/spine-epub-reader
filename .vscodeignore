@@ -11,3 +11,5 @@ release/**
 .vscode-test/**
 docs/reader-demo.webp
 docs/reader.png
+docs/reader-dark.webp
+docs/reader-dark.png

@@ -60,3 +60,14 @@ Spine 首版采用按章滚动。它索引 ZIP、读取 OPF 和目录，再从�
 ## README 演示排版
 
 Readium CSS 按所选字体估算适合阅读的行长，Foliate 也控制每列的正文宽度。演示采用单列正文、正常字距和留白，在真实 VS Code 的 Light Modern 主题中录制。书页保留乳白色，搜索、脚注和书签均使用扩展的实际界面。 [Readium CSS](https://blog.readium.org/release-note-readium-css-v2/) · [Foliate 排版](https://github.com/johnfactotum/foliate-js#the-paginator) · [VS Code 主题](https://code.visualstudio.com/updates/v1_78#_new-default-color-themes)
+
+## 0.5.0 主题与操作复核
+
+六位 Codex 评审重新核对了 VS Code 插件、开源 EPUB 阅读器和浏览器原生操作，并在 Spine 本身验证可以复现的差异。
+
+| 场景 | 对照与修复 |
+| --- | --- |
+| 浅色与护眼 | Office Viewer 提供多套纸色与文字配色。Spine 的测试 EPUB 在原有浅色主题下，淡色图注对比度为 1.11:1。主题配色应用后，浅色达到 15.03:1，护眼米色达到 10.82:1。 [Office Viewer 配色](https://github.com/cweijan/vscode-office/blob/2755c6fb1c17bd35c11295af38a648f4f9917be7/src/react/view/epub/epubConfig.ts#L3-L10) · [W3C 对比度准则](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) |
+| 深色正文与透明图片 | Readium 记录了书内渐变和文字填色对夜间阅读的影响。Thorium 收到过透明插图与主题颜色冲突的报告。Spine 针对正文调整这些样式，插图查看器单独切换底色。 [Readium CSS](https://readium.org/css/docs/CSS21-epub_compat.html#background-color-and-gradients) · [Thorium](https://github.com/edrlab/thorium-reader/issues/3030) |
+| 键盘和搜词 | Zovo 提供 Page Up、Page Down 和空格翻页，Foliate 支持查找选中文本。Spine 保留页内原生滚动，在页边接续阅读，并支持直接选中正文或脚注后查全书。 [Zovo](https://github.com/theluckystrike/epub-reader-vscode#what-you-can-do) · [Foliate](https://github.com/johnfactotum/foliate/releases/tag/2.0.0) |
+| 编辑器重排 | KOReader 和 Readium 都使用内容锚点保存阅读位置。Spine 的回归覆盖原本会丢失近章末段落的 700 × 360 到 700 × 1100 尺寸变化，以及嵌图异步解码后的恢复。 [KOReader](https://github.com/koreader/koreader/blob/master/frontend/apps/reader/modules/readerrolling.lua#L36-L49) · [Readium](https://readium.org/architecture/models/locators/best-practices/format.html#epub) |

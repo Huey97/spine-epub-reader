@@ -12,19 +12,19 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
-      <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="896" alt="A VS Code recording of Spine opening a footnote, finding a passage, and saving a bookmark">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="896" alt="A VS Code recording of Spine opening a footnote, finding a passage, and saving a bookmark">
+  </picture>
 </p>
 
-<p align="center"><sub>Recorded in VS Code Light Modern. <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Still image</a></sub></p>
+<p align="center"><sub>Full-size VS Code captures · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">Dark Modern</a></sub></p>
 
 ## Why Spine
 
-- **Under 400 KiB with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
+- **Under 200 KiB with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
 - **Built for technical books.** Select text normally. Wide code blocks and tables scroll within the page. Spine supports embedded fonts, ruby annotations, and MathML 3 with brackets and separators intact.
 - **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.

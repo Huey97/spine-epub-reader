@@ -12,19 +12,19 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
-      <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="896" alt="Spine 在 VS Code 中预览脚注、搜索段落并保存书签的演示">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="896" alt="Spine 在 VS Code 中预览脚注、搜索段落并保存书签的演示">
+  </picture>
 </p>
 
-<p align="center"><sub>在 VS Code 默认浅色主题 Light Modern 中录制。 <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">查看原尺寸静态图</a></sub></p>
+<p align="center"><sub>VS Code 原尺寸静态图 · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">浅色 Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">深色 Dark Modern</a></sub></p>
 
 ## 为什么选 Spine
 
-- **安装包不到 400 KiB，按需加载章节。** 在同一台 Linux 机器的 VS Code 上进行了一轮对照，打开同一本 74.3 MiB 图文 EPUB，Spine 0.3.0 首图耗时 325 毫秒，Office Viewer 4.2.3 耗时 2,624 毫秒。 [测试条件与数据](docs/testing.md#030-发布验证)
+- **安装包不到 200 KiB，按需加载章节。** 在同一台 Linux 机器的 VS Code 上进行了一轮对照，打开同一本 74.3 MiB 图文 EPUB，Spine 0.3.0 首图耗时 325 毫秒，Office Viewer 4.2.3 耗时 2,624 毫秒。 [测试条件与数据](docs/testing.md#030-发布验证)
 - **照顾技术书排版。** 正文可以直接选中。宽代码和表格能在页内横向滚动，支持嵌入字体、ruby 注音和 MathML 3，并保留公式中的括号与分隔符。
 - **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，结果随章节处理陆续出现。打开结果时，正文会高亮匹配文字。可按印刷页码跳转、就地查脚注并返回原段落。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
 - **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
