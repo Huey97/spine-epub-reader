@@ -54,6 +54,14 @@ export const labels = {
   supplemental: ["Supplemental section", "补充章节"],
   readingArea: ["Book text", "书籍正文"],
   unavailableImage: ["Illustration unavailable", "插图无法加载"],
+  illustration: ["Illustration", "插图"],
+  enlarge: ["Enlarge", "放大"],
+  enlargeImage: ["Enlarge image", "放大插图"],
+  imageViewport: ["Image view", "插图查看区"],
+  fitImage: ["Fit", "适应窗口"],
+  actualImageSize: ["Actual size", "实际大小"],
+  zoomInImage: ["Zoom in", "放大"],
+  zoomOutImage: ["Zoom out", "缩小"],
   omitted: ["Some illustrations are unavailable. The chapter text is still readable.", "部分插图无法加载，正文仍可阅读。"],
 } as const;
 

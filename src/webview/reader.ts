@@ -1,5 +1,6 @@
 import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type FromReader, type Position, type SearchHit, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
 import { Footnotes } from "./footnotes";
+import { Illustrations } from "./illustrations";
 import { Surface, type Destination as SurfaceDestination } from "./surface";
 import { translate, type Label, type Language } from "./strings";
 
@@ -74,6 +75,7 @@ const indices = new Map<string, number>();
 const mainOrdinals = new Map<string, number>();
 const tocButtons = new Map<string, { fragment?: string; button: HTMLButtonElement }[]>();
 const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
+const illustrations = new Illustrations();
 const footnotes = new Footnotes({
   language,
   preferences: () => prefs,
@@ -285,6 +287,7 @@ function updateNavigation(): void {
 function loadChapter(destination: Destination, replace = false): void {
   const key = sectionKey(destination);
   if (!indices.has(key)) return;
+  illustrations.close(false);
   footnotes.close(false);
   if (!requested && display && sectionKey(display) === key && !replace && !frame.hidden) {
     display = destination;
@@ -353,7 +356,7 @@ function workspaceSearch(event: KeyboardEvent): void {
 }
 
 function key(event: KeyboardEvent): void {
-  if (!book || event.defaultPrevented || event.isComposing) return;
+  if (!book || illustrations.open || event.defaultPrevented || event.isComposing) return;
   workspaceSearch(event);
   if (!event.shiftKey && findKey(event)) {
     event.preventDefault();
@@ -620,6 +623,9 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
 void Surface.create(frame, language, {
   scroll,
   key,
+  inspect: (image, opener) => {
+    if (!requested) illustrations.show(image, opener);
+  },
   dismiss: () => setAppearance(false),
   link: (link, noteOpener) => {
     if (noteOpener && typeof link !== "string") footnotes.show(link, noteOpener, surface.chapterAt(link.path));

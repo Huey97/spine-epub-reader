@@ -131,5 +131,24 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
     <iframe id="footnote-content" title="${t("footnote")}" sandbox="allow-same-origin" hidden></iframe>
     <footer><button id="footnote-open" type="button">${t("readInChapter")}</button></footer>
   </dialog>
+  <dialog id="illustration-dialog" class="illustration-dialog" aria-labelledby="illustration-title">
+    <header>
+      <h2 id="illustration-title">${t("illustration")}</h2>
+      <button id="illustration-close" type="button" autofocus>${t("close")}</button>
+    </header>
+    <figure>
+      <div id="illustration-viewport" role="region" aria-label="${t("imageViewport")}" tabindex="0">
+        <div><img alt=""></div>
+      </div>
+      <figcaption dir="auto" hidden></figcaption>
+    </figure>
+    <footer>
+      <button id="illustration-fit" type="button" aria-pressed="true">${t("fitImage")}</button>
+      <button id="illustration-actual" type="button" aria-pressed="false" aria-label="100% · ${t("actualImageSize")}" title="${t("actualImageSize")}">100%</button>
+      <button id="illustration-smaller" type="button" aria-label="${t("zoomOutImage")}" title="${t("zoomOutImage")}">−</button>
+      <output></output>
+      <button id="illustration-larger" type="button" aria-label="${t("zoomInImage")}" title="${t("zoomInImage")}">+</button>
+    </footer>
+  </dialog>
 </body></html>`;
 }

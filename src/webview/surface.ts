@@ -1,4 +1,5 @@
 import type { Chapter, Position, Preferences, Target } from "../model";
+import type { Illustration } from "./illustrations";
 import { findSearchRanges } from "./search-highlight";
 import { translate, type Language } from "./strings";
 
@@ -11,6 +12,7 @@ const htmlNamespace = "http://www.w3.org/1999/xhtml";
 const adjustedOpacity = "data-spine-adjusted-opacity";
 const searchHighlight = "spine-search-match";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
+const rasterMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp)$/;
 const contentStyles = `
 :root {
   color-scheme: var(--spine-scheme, light);
@@ -98,6 +100,22 @@ html, body { margin: 0; }
   font: italic .86em/1.5 system-ui, sans-serif;
 }
 .spine-image-placeholder[hidden], img[data-spine-picture-failed] { display: none !important; }
+[data-spine-inspect] {
+  appearance: none;
+  max-width: 100%;
+  margin-inline-start: .4em;
+  border: 1px solid var(--spine-rule);
+  border-radius: 4px;
+  padding: 4px 7px;
+  vertical-align: middle;
+  background: var(--spine-paper);
+  color: var(--spine-ink);
+  font: 600 12px/1.3 system-ui, sans-serif;
+  cursor: pointer;
+}
+[data-spine-inspect]:hover { border-color: var(--spine-link); }
+[data-spine-inspect]:focus-visible { outline: 2px solid var(--spine-link); outline-offset: 2px; }
+[data-spine-inspect][hidden] { display: none !important; }
 :root[data-spine-fixed] body {
   position: relative !important;
   box-sizing: border-box;
@@ -122,6 +140,7 @@ interface Callbacks {
   link: (value: Target | string, noteOpener?: Element) => void;
   key: (event: KeyboardEvent) => void;
   dismiss?: () => void;
+  inspect?: (image: Illustration, opener: HTMLButtonElement) => void;
 }
 
 export interface Destination {
@@ -148,6 +167,8 @@ export class Surface {
   private readonly win: Window & typeof globalThis;
   private readonly sheets: HTMLStyleElement;
   private readonly assets = new Map<number, string>();
+  private readonly rasterAssets = new Set<string>();
+  private readonly inspect?: Callbacks["inspect"];
   private markers: HTMLElement[] = [];
   private blocks = new Map<number, HTMLElement>();
   private chapter?: Chapter;
@@ -160,6 +181,7 @@ export class Surface {
     this.doc = frame.contentDocument!;
     this.win = frame.contentWindow as Window & typeof globalThis;
     this.sheets = this.doc.querySelector("#book-styles")!;
+    this.inspect = calls.inspect;
     if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
     this.doc.addEventListener("toggle", (event) => {
       if ((event.target as Element).localName === "details" && this.chapter) {
@@ -218,12 +240,14 @@ export class Surface {
     const buffer = new Uint8Array(asset.bytes);
     const url = URL.createObjectURL(new Blob([buffer], { type: asset.mime }));
     this.assets.set(index, url);
+    if (this.inspect && rasterMime.test(asset.mime)) this.rasterAssets.add(url);
     return url;
   }
 
   private releaseAssets(): void {
     for (const url of this.assets.values()) URL.revokeObjectURL(url);
     this.assets.clear();
+    this.rasterAssets.clear();
   }
 
   chapterAt(path: string): Chapter | undefined {
@@ -258,7 +282,10 @@ export class Surface {
     this.doc.body.replaceChildren(template.content);
     this.markers = Array.from(this.doc.querySelectorAll<HTMLElement>("[data-spine-block]"));
     this.blocks = new Map(this.markers.map((element) => [Number(element.dataset.spineBlock), element]));
-    this.doc.querySelectorAll<HTMLImageElement>("img").forEach((image) => this.watchImage(image));
+    this.doc.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
+      this.watchImage(image);
+      if (this.inspect && !chapter.viewport && image.isConnected) this.watchIllustration(image, this.inspect);
+    });
 
     this.frame.hidden = false;
     this.apply(prefs);
@@ -306,6 +333,48 @@ export class Surface {
     const alt = image.getAttribute("alt")?.trim();
     badge.textContent = alt ? label + " · " + alt : label;
     return badge;
+  }
+
+  private watchIllustration(image: HTMLImageElement, inspect: NonNullable<Callbacks["inspect"]>): void {
+    const media = image.parentElement?.tagName === "PICTURE" ? image.parentElement : image;
+    const placement = media.closest("a") ?? media;
+    const figure = image.closest("figure");
+    const captionNode = figure?.querySelector(":scope > figcaption");
+    const caption = captionNode?.textContent?.trim() ?? "";
+    const alt = image.alt.trim();
+    if (image.matches('[aria-hidden="true"], [role="presentation"], [role="none"]')) return;
+    if (image.getAttribute("alt") === "" && !caption) return;
+    const container = placement.closest("p, div, li, dd, dt, td, th, blockquote");
+    if (!figure && placement.parentElement !== this.doc.body && container?.textContent?.trim()) return;
+
+    const button = this.doc.createElement("button");
+    const label = translate("enlargeImage", this.language);
+    const description = alt || caption;
+    button.type = "button";
+    button.setAttribute("data-spine-inspect", "");
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-label", description ? label + " · " + description.slice(0, 160) : label);
+    button.title = label;
+    button.textContent = translate("enlarge", this.language);
+    const source = () => image.complete && image.naturalWidth && image.naturalHeight &&
+      this.rasterAssets.has(image.currentSrc.split("#", 1)[0]!) ? image.currentSrc : "";
+    const update = () => {
+      const url = source();
+      if (url && !button.isConnected) placement.after(button);
+      button.hidden = !url;
+    };
+    image.addEventListener("load", update);
+    image.addEventListener("error", () => { button.hidden = true; });
+    button.addEventListener("click", () => {
+      const url = source();
+      if (!url) return;
+      inspect({
+        url, width: image.naturalWidth, height: image.naturalHeight, alt, caption,
+        language: image.closest("[lang]")?.getAttribute("lang") ?? "",
+        captionLanguage: captionNode?.closest("[lang]")?.getAttribute("lang") ?? "",
+      }, button);
+    });
+    update();
   }
 
   apply(prefs: Preferences): void {

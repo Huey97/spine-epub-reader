@@ -259,6 +259,67 @@ test("Responsive images recover when a resize makes a local source available aga
   assert.equal(await image.evaluate((node) => node.naturalWidth), 480);
 });
 
+test("A narrow split can inspect a linked raster figure without moving its reading position", async (t) => {
+  const fixture = testEntries({ extra: '<p><img src="https://example.invalid/figure" alt="Remote image"/></p>' +
+    '<p><img src="../Art/page.svg" alt="Vector figure"/></p>' });
+  fixture[paths.first] = fixture[paths.first]
+    .replace('<figure><img id="local-image"', '<figure><a href="chapter%202.xhtml#examples">' +
+      '<picture><source srcset="../Art/事务日志.png 2x"/><img id="local-image"')
+    .replace('alt="写入与检查点的示意图"/><figcaption>', 'alt="写入与检查点的示意图"/></picture></a><figcaption>');
+  const sample = await Epub.open(await fixtureBytes(fixture), "illustration-fixture");
+  t.after(() => sample.dispose());
+  const { page, text, state } = await browserReader(t, { book: sample, viewport: { width: 320, height: 182 } });
+  const opener = text.getByRole("button", { name: "Enlarge image · 写入与检查点的示意图" });
+  const inline = text.locator("#local-image");
+  const chapterScroll = () => inline.evaluate((image) => image.ownerDocument.scrollingElement.scrollTop);
+  await opener.focus();
+  const before = await chapterScroll();
+  assert.ok(before > 0);
+  assert.equal(await opener.evaluate((button) => button.closest("a")), null);
+  await page.keyboard.press("Enter");
+
+  const dialog = page.getByRole("dialog", { name: "Illustration" });
+  const viewport = dialog.getByRole("region", { name: "Image view" });
+  const image = dialog.getByRole("img", { name: "写入与检查点的示意图" });
+  await dialog.waitFor();
+  assert.equal(await dialog.locator("figcaption").innerText(), "图 1　日志写入与检查点");
+  assert.equal(await image.evaluate(async (node) => { await node.decode(); return node.currentSrc; }),
+    await inline.evaluate((node) => node.currentSrc));
+  assert.equal(await inline.evaluate((node) => node.naturalWidth), 240);
+  assert.equal(await dialog.getByRole("button", { name: "Fit" }).getAttribute("aria-pressed"), "true");
+  assert.ok(await viewport.evaluate((node) => node.scrollWidth === node.clientWidth && node.scrollHeight === node.clientHeight));
+  const bounds = await dialog.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= 320 && bounds.y + bounds.height <= 182);
+  assert.equal(await dialog.getByRole("button", { name: "Close" }).evaluate((node) => node === document.activeElement), true);
+  await page.keyboard.press("Tab");
+  assert.equal(await viewport.evaluate((node) => node === document.activeElement), true);
+  await dialog.getByRole("button", { name: /Actual size/ }).press("Enter");
+  assert.equal(await image.evaluate((node) => node.width), 480);
+  await dialog.getByRole("button", { name: "Zoom in" }).press("Enter");
+  assert.equal(await dialog.locator("output").innerText(), "150%");
+  await viewport.evaluate((node) => node.scrollTo(0, 0));
+  await viewport.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => {
+    const node = document.getElementById("illustration-viewport");
+    return node.scrollLeft > 0 && node.scrollTop > 0;
+  });
+  await dialog.getByRole("button", { name: "Zoom out" }).press("Enter");
+  assert.equal(await dialog.locator("output").innerText(), "100%");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await opener.evaluate((node) => node === node.ownerDocument.activeElement), true);
+  assert.equal(await chapterScroll(), before);
+  assert.equal(await text.getByRole("button", { name: /Remote image|Vector figure/ }).count(), 0);
+  assert.deepEqual(state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path), [paths.first]);
+  assert.equal(state.requests.some((url) => url.startsWith("https://example.invalid")), false);
+  assert.deepEqual(state.errors, []);
+
+  await inline.click();
+  await text.locator("#examples").waitFor({ state: "visible" });
+});
+
 test("Narrow split editor keeps long code and tables scrollable and the selected chapter visible", async (t) => {
   const { page, text, state } = await browserReader(t, { viewport: { width: 468, height: 650 } });
   assert.equal(await page.locator("#sidebar").isVisible(), false);

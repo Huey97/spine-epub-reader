@@ -248,7 +248,8 @@ test("VS Code desktop opens the installed custom editor, renders, persists, and 
     await reader.locator("#search-input").fill("唯一定位词");
     await reader.locator("#search-input").press("Enter");
     await reader.locator("#search-results button").click();
-    await text.locator("#para-29[data-spine-highlight]").waitFor();
+    assert.equal(await text.locator("#para-29").evaluate(() =>
+      Array.from(CSS.highlights.get("spine-search-match") ?? [], (range) => range.toString()).join("")), "唯一定位词");
     await waitFor(async () => {
       const progress = await reader.locator("#progress").innerText();
       return /·\s+[1-9]\d*%/.test(progress);

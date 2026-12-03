@@ -141,6 +141,51 @@ button:disabled { opacity: .45; }
 .footnote-dialog h2 { margin: 0; font-size: 14px; }
 .footnote-dialog p { margin: 18px; color: var(--muted); }
 .footnote-dialog iframe { display: block; width: 100%; height: min(48vh, 360px); border: 0; }
+.illustration-dialog {
+  width: min(760px, calc(100% - 16px));
+  height: min(620px, calc(100% - 16px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  box-shadow: 0 10px 32px #0004;
+  color: var(--ink);
+  background: var(--surface);
+}
+.illustration-dialog:modal { display: flex; flex-direction: column; }
+.illustration-dialog::backdrop { background: #0006; }
+.illustration-dialog > header, .illustration-dialog > footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--chrome);
+}
+.illustration-dialog > header { justify-content: space-between; border-block-end: 1px solid var(--rule); }
+.illustration-dialog > footer { justify-content: center; flex-wrap: wrap; border-block-start: 1px solid var(--rule); }
+.illustration-dialog h2 { margin: 0 0 0 4px; font-size: 14px; }
+.illustration-dialog button { min-width: 32px; }
+.illustration-dialog button[aria-pressed="true"] { border-color: var(--accent); }
+.illustration-dialog button[aria-disabled="true"] { opacity: .45; cursor: default; }
+.illustration-dialog output { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.illustration-dialog figure { min-height: 38px; flex: 1; display: flex; flex-direction: column; margin: 0; }
+#illustration-viewport { flex: 1; min-height: 12px; overflow: auto; overscroll-behavior: contain; }
+#illustration-viewport:focus-visible { outline-offset: -2px; }
+#illustration-viewport > div { width: max-content; min-width: 100%; min-height: 100%; display: grid; place-items: center; }
+#illustration-viewport img { display: block; }
+.illustration-dialog figcaption {
+  flex: none;
+  max-height: min(16vh, 96px);
+  overflow: auto;
+  padding: 3px 8px;
+  border-block-start: 1px solid var(--rule);
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
 .stage { display: grid; min-width: 0; flex: 1; }
 .stage > * { grid-area: 1 / 1; }
 #chapter { width: 100%; height: 100%; border: 0; display: block; }

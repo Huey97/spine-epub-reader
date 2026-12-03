@@ -51,14 +51,15 @@ Office Viewer handles many document formats, VSRead offers a bookshelf and pagin
 
 - **Find your way through the book.** Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book, copy them as Markdown grouped by chapter, and resume at the last paragraph across sessions.
-- **Read code and figures comfortably.** Scroll wide code blocks and tables, select text, and view embedded images, fonts, SVG, and MathML. Adjust the theme, font, size, and spacing, or retain the book’s styles.
+- **Inspect illustrations in a split editor.** Choose **Enlarge** beside an embedded raster image to see its caption and zoom in. Tab to the image view and use the arrow keys to pan, then press Esc to return to the page.
+- **Set your reading type.** Adjust the theme, font, size, and spacing, or keep the book’s styles.
 
 | Action | Shortcut |
 | --- | --- |
 | Find text in the book | **Ctrl+F** or **Cmd+F** |
 | Step through results from the search field | **Enter** or **Shift+Enter** after matches appear |
 | Previous or next chapter | **Left** or **Right** with the page focused, following the book’s reading direction |
-| Close the current footnote, appearance panel, or sidebar | **Esc** |
+| Close the current illustration, footnote, appearance panel, or sidebar | **Esc** |
 
 If the EPUB repeats a chapter in its reading order, each occurrence has its own progress and bookmarks. Book links open the first occurrence in the main reading order.
 
