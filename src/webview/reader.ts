@@ -154,7 +154,8 @@ function scroll(): void {
   if (requested || scrollFrame) return;
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
-    if (requested) return;
+    // The iframe may clamp its scroll position before the stage resize observer runs.
+    if (requested || surface.layoutPending) return;
     const current = surface.scrollPosition;
     if (!resyncLayout && current !== previousScrollPosition) prefetchNeighbor(current < previousScrollPosition ? -1 : 1);
     previousScrollPosition = current;

@@ -205,6 +205,8 @@ export class Surface {
   private highlightFallback?: HTMLElement;
   private searchAnchor?: { range: Range; center: number; width: number; height: number };
   private rectScale = 1;
+  private frameWidth = 0;
+  private frameHeight = 0;
   private jumpAnchor?: { fragment: string; position: number };
   private horizontalFlow: -1 | 0 | 1 = 0;
   private clampedPosition?: Position;
@@ -572,13 +574,19 @@ export class Surface {
     this.markers = visible.sort((first, second) => first.start - second.start).map(({ element }) => element);
   }
 
+  get layoutPending(): boolean {
+    return this.frame.clientWidth !== this.frameWidth || this.frame.clientHeight !== this.frameHeight;
+  }
+
   resize(): void {
     if (!this.chapter || !this.prefs || this.frame.hidden) return;
+    this.frameWidth = this.frame.clientWidth;
+    this.frameHeight = this.frame.clientHeight;
     const { viewport } = this.chapter;
     const root = this.doc.documentElement;
     let zoom = this.prefs.size / 100;
     if (viewport) {
-      zoom *= Math.min(this.frame.clientWidth / viewport.width, this.frame.clientHeight / viewport.height);
+      zoom *= Math.min(this.frameWidth / viewport.width, this.frameHeight / viewport.height);
       root.style.setProperty("--spine-width", viewport.width + "px");
       root.style.setProperty("--spine-height", viewport.height + "px");
     }
