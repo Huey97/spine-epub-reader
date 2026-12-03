@@ -1158,6 +1158,44 @@ test("An opened hidden note stays visible across appearance changes and bookmark
   assert.deepEqual(state.errors, []);
 });
 
+test("Nested note links reuse the preview and Escape returns to the original reading reference", async (t) => {
+  const entries = testEntries();
+  entries[paths.notes] = entries[paths.notes]
+    .replace("Write-ahead logging 的缩写是 WAL。</p>",
+      'Write-ahead logging 的缩写是 WAL。<a epub:type="noteref" href="#second-note">Nested note</a></p>')
+    .replace("Another footnote.</p>", 'Another footnote. ' +
+      '<a role="doc-noteref" href="chapter%202.xhtml#remote-note">Remote note</a> ' +
+      '<a href="chapter%202.xhtml#examples">Related heading</a></p>');
+  entries[paths.second] = entries[paths.second].replace("</body>",
+    '<aside id="remote-note" role="doc-footnote" hidden><p>Footnote from another chapter.</p></aside></body>');
+  const nestedBook = await Epub.open(await fixtureBytes(entries), "nested-footnotes");
+  t.after(() => nestedBook.dispose());
+  const { page, text, state } = await browserReader(t, { book: nestedBook });
+  const opener = text.getByRole("link", { name: "术语脚注" });
+  const dialog = page.getByRole("dialog", { name: "Footnote" });
+  const preview = page.frameLocator("#footnote-content");
+
+  await opener.press("Enter");
+  await preview.getByRole("link", { name: "Nested note" }).press("Enter");
+  await preview.locator("#second-note").waitFor();
+  assert.equal(state.messages.filter(({ type }) => type === "footnote").length, 1);
+  await preview.getByText("Remote note", { exact: true }).press("Enter");
+  await preview.getByText("Footnote from another chapter.", { exact: true }).waitFor();
+  assert.equal(await dialog.isVisible(), true);
+  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, 1);
+  assert.deepEqual(state.messages.filter(({ type }) => type === "footnote").map(({ path }) => path), [paths.notes, paths.second]);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await opener.evaluate((node) => node.ownerDocument.activeElement === node));
+
+  await page.keyboard.press("Enter");
+  await preview.getByRole("link", { name: "Nested note" }).press("Enter");
+  await preview.getByRole("link", { name: "Related heading" }).press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await text.locator("#examples:focus").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
 test("A footnote can reference an image directly", async (t) => {
   const { page, text } = await browserReader(t);
   await text.getByRole("link", { name: "图像脚注" }).click();

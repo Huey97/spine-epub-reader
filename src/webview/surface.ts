@@ -177,7 +177,7 @@ function setContext(element: HTMLElement, values: Record<string, string>, langua
   }
 }
 
-function isNoteReference(anchor: Element): boolean {
+export function isNoteReference(anchor: Element): boolean {
   return (anchor.getAttribute("epub:type") ?? "").split(/\s+/).includes("noteref") ||
     (anchor.getAttribute("role") ?? "").split(/\s+/).includes("doc-noteref");
 }

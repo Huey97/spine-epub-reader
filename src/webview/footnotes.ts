@@ -1,5 +1,5 @@
 import type { Chapter, FromReader, Preferences, Target } from "../model";
-import { Surface } from "./surface";
+import { isNoteReference, Surface } from "./surface";
 import { translate, type Language } from "./strings";
 
 interface Options {
@@ -28,13 +28,14 @@ export class Footnotes {
   private readonly dialog = document.querySelector<HTMLDialogElement>("#footnote-dialog")!;
   private readonly frame = document.querySelector<HTMLIFrameElement>("#footnote-content")!;
   private readonly status = document.querySelector<HTMLParagraphElement>("#footnote-status")!;
-  private request?: { id: number; target: Target; opener: Element };
+  private readonly closeButton = this.dialog.querySelector<HTMLButtonElement>("#footnote-close")!;
+  private request?: { id: number; target: Target; opener: Element; chapter?: Chapter };
   private sequence = 0;
   private surface?: Surface;
   private creatingSurface?: Promise<Surface>;
 
   constructor(private readonly options: Options) {
-    this.dialog.querySelector("#footnote-close")!.addEventListener("click", () => this.close());
+    this.closeButton.addEventListener("click", () => this.close());
     this.dialog.querySelector("#footnote-open")!.addEventListener("click", () => {
       if (this.request) this.follow(this.request.target);
     });
@@ -47,11 +48,14 @@ export class Footnotes {
   get open(): boolean { return this.dialog.open; }
 
   show(target: Target, opener: Element, cached?: Chapter): void {
-    this.close(false);
     this.request = { id: ++this.sequence, target, opener };
     this.status.hidden = false;
     this.status.textContent = translate("noteLoading", this.options.language);
-    this.dialog.showModal();
+    if (this.open) {
+      this.closeButton.focus({ preventScroll: true });
+      this.surface?.clear();
+      this.dialog.scrollTop = 0;
+    } else this.dialog.showModal();
     if (cached) void this.receive(this.sequence, cached);
     else this.options.post({ type: "footnote", path: target.path, id: this.sequence });
   }
@@ -64,8 +68,9 @@ export class Footnotes {
       this.status.textContent = translate("noteUnavailable", this.options.language);
       return;
     }
+    request.chapter = chapter;
     this.creatingSurface ??= Surface.create(this.frame, this.options.language, {
-      link: (target) => this.follow(target),
+      link: (target, opener) => this.follow(target, opener),
       key: (event) => {
         this.options.key(event);
         if (event.key === "Escape") {
@@ -94,7 +99,13 @@ export class Footnotes {
     if (restoreFocus && opener.isConnected) (opener as HTMLElement).focus({ preventScroll: true });
   }
 
-  private follow(target: Target | string): void {
+  private follow(target: Target | string, opener?: Element): void {
+    const request = this.request;
+    if (request && opener && typeof target !== "string" && isNoteReference(opener)) {
+      const chapter = request.chapter?.path === target.path ? request.chapter : undefined;
+      this.show(target, request.opener, chapter);
+      return;
+    }
     this.close(typeof target === "string");
     this.options.follow(target);
   }
