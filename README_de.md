@@ -19,14 +19,14 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
-    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="896" alt="Spine in VS Code beim Öffnen einer Fußnote, Suchen eines Begriffs und Speichern eines Lesezeichens">
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
+    <source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png" width="896" alt="Spine in VS Code mit dem Inhaltsverzeichnis und einem SQL-Beispiel aus Database Field Notes">
   </picture>
 </p>
 
-<p align="center"><sub>VS-Code-Aufnahmen in Originalgröße · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">Dark Modern</a></sub></p>
+<p align="center"><sub>VS-Code-Aufnahmen in Originalgröße · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">Dark Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">Demo ansehen</a></sub></p>
 
 ## Warum Spine
 

@@ -22,14 +22,14 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
-    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
-    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="896" alt="Spine 在 VS Code 中预览脚注、搜索段落并保存书签的演示">
+    <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">
+    <source media="(prefers-reduced-motion: no-preference)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png" width="896" alt="VS Code 中的 Spine 显示《Database Field Notes》的章节目录和 SQL 示例">
   </picture>
 </p>
 
-<p align="center"><sub>VS Code 原尺寸静态图 · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">浅色 Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">深色 Dark Modern</a></sub></p>
+<p align="center"><sub>VS Code 原尺寸静态图 · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">浅色 Light Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-dark.png">深色 Dark Modern</a> · <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp">观看演示</a></sub></p>
 
 ## 为什么选 Spine
 

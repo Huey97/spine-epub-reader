@@ -217,34 +217,39 @@ test("Open Guide previews the packaged manual in each VS Code display language",
   },
 );
 
-test("The installed extension details decode the README icon and recording",
+test("The installed extension details decode the README icon and still image",
   { skip: !desktop, timeout: 60_000 }, async (t) => {
     const isolate = await profile(t);
     const { page } = await launch(isolate);
     await page.keyboard.press("Control+Shift+x");
     await page.locator(".extensions-viewlet .extension-list-item").filter({ hasText: "Spine EPUB Reader" }).click();
 
-    const recording = /^A VS Code recording of Spine/;
+    const screenshot = /^Spine in VS Code showing the chapter list and a SQL example/;
     const readme = await waitFor(async () => {
       for (const frame of page.frames()) {
-        if (await frame.getByAltText(recording).count().catch(() => 0)) return frame;
+        if (await frame.getByAltText(screenshot).count().catch(() => 0)) return frame;
       }
     }, "The installed extension README did not open");
 
-    for (const [artwork, filename] of [
-      [readme.locator('img[alt=""]').first(), "icon.png"],
-      [readme.getByAltText(recording), "reader-demo.webp"],
+    for (const [artwork, filename, dimensions] of [
+      [readme.locator('img[alt=""]').first(), "icon.png", [128, 128]],
+      [readme.getByAltText(screenshot), "reader.png", [1792, 1280]],
     ]) {
       const source = await artwork.getAttribute("src");
       assert.ok(source?.startsWith("https://") && new URL(source).pathname.endsWith("/" + filename),
         `Extension details could not load ${filename} from a public HTTPS URL`);
-      const loaded = await artwork.evaluate(async (image) => {
+      const decodedDimensions = await artwork.evaluate(async (image) => {
         await image.decode();
-        return image.naturalWidth > 0 && image.naturalHeight > 0;
+        return [image.naturalWidth, image.naturalHeight];
       });
-      assert.ok(loaded, `Extension details could not decode ${filename}`);
+      assert.deepEqual(decodedDimensions, dimensions);
     }
-    for (const [label, path] of [["Light Modern", "/docs/reader.png"], ["Dark Modern", "/docs/reader-dark.png"], ["简体中文", "/README_zh.md"]]) {
+    for (const [label, path] of [
+      ["Light Modern", "/docs/reader.png"],
+      ["Dark Modern", "/docs/reader-dark.png"],
+      ["Watch the demo", "/docs/reader-demo.webp"],
+      ["简体中文", "/README_zh.md"],
+    ]) {
       const url = new URL(await readme.getByRole("link", { name: label, exact: true }).getAttribute("href"));
       assert.equal(url.protocol, "https:");
       assert.ok(url.pathname.endsWith(path));
