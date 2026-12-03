@@ -107,7 +107,7 @@
   },
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#173d38",
+    "color": "#242424",
     "theme": "dark"
   }
 }
