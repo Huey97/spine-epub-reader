@@ -150,6 +150,11 @@ button:disabled { opacity: .45; }
 .footnote-dialog h2 { margin: 0; font-size: 14px; }
 .footnote-dialog p { margin: 18px; color: var(--muted); }
 .footnote-dialog iframe { display: block; width: 100%; height: min(48vh, 360px); border: 0; }
+@media (max-height: 320px) {
+  .footnote-dialog:modal { display: flex; flex-direction: column; }
+  .footnote-dialog > :is(header, footer) { flex: none; padding-block: 3px; }
+  .footnote-dialog iframe { min-height: 0; }
+}
 .illustration-dialog {
   width: min(760px, calc(100% - 16px));
   height: min(620px, calc(100% - 16px));

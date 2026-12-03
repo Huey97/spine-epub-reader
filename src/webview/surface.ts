@@ -85,6 +85,10 @@ html, body { margin: 0; }
 :where(:root:not([data-spine-fixed])) :where(p, ul, ol, dl, blockquote, pre, table, figure) { margin-block: 0 1.05em; }
 :where(:root:not([data-spine-fixed])) :where(h1, h2, h3, h4, h5, h6) { line-height: 1.2; margin: 1.25em 0 .55em; text-wrap: balance; }
 :root:not([data-spine-fixed]) body > :first-child { margin-block-start: 0; }
+@media (max-height: 160px) {
+  :root[data-spine-note-preview] body { padding-block: 8px !important; }
+  :root[data-spine-note-preview] body > :first-child :is(h1, h2, h3, h4, h5, h6):first-child { margin-block-start: 0; }
+}
 :where(:root:not([data-spine-fixed])) :where(img, svg) { max-width: 100% !important; height: auto; object-fit: contain; }
 :where(:root:not([data-spine-fixed])) :where(figure) { margin-inline: 0; }
 :where(:root:not([data-spine-fixed])) :where(figcaption) { font-size: .9em; }

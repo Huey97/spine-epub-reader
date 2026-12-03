@@ -82,6 +82,7 @@ export class Footnotes {
     const surface = await this.creatingSurface;
     if (this.request !== request) return;
     this.surface = surface;
+    this.frame.contentDocument!.documentElement.setAttribute("data-spine-note-preview", "");
     this.status.hidden = true;
     surface.show(content, { ...this.options.preferences(), publisherStyles: false }, this.options.bookLanguage(), {});
   }
