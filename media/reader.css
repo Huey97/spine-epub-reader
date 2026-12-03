@@ -35,6 +35,13 @@ body {
   font: 13px/1.45 var(--vscode-font-family, system-ui, sans-serif);
   scrollbar-color: var(--rule) transparent;
 }
+body[data-theme="auto"]:is(.vscode-high-contrast, .vscode-high-contrast-light) {
+  --rule: var(--vscode-contrastBorder, var(--muted));
+}
+body[data-theme="auto"]:is(.vscode-high-contrast, .vscode-high-contrast-light)
+  button:is([aria-current="location"], [aria-current="true"], [aria-expanded="true"], [aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 1px var(--vscode-contrastActiveBorder, var(--focus));
+}
 button, select, input { font: inherit; color: inherit; }
 button {
   min-height: 32px;

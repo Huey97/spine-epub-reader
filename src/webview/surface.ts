@@ -448,8 +448,9 @@ export class Surface {
     const outer = getComputedStyle(document.body);
     const fixed = this.chapter.viewport;
     const hostTheme = document.body.classList;
-    const highContrastDark = hostTheme.contains("vscode-high-contrast");
-    const highContrast = prefs.theme === "auto" && (highContrastDark || hostTheme.contains("vscode-high-contrast-light"));
+    const highContrastLight = hostTheme.contains("vscode-high-contrast-light");
+    const highContrastDark = hostTheme.contains("vscode-high-contrast") && !highContrastLight;
+    const highContrast = prefs.theme === "auto" && (highContrastDark || highContrastLight);
     const dark = prefs.theme === "dark" || (prefs.theme === "auto" && (hostTheme.contains("vscode-dark") || highContrastDark));
     const contrast = prefs.theme !== "auto" || dark || highContrast;
     const useBookStyles = Boolean(fixed || prefs.publisherStyles);

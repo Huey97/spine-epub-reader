@@ -273,6 +273,8 @@ test("VS Code high contrast restores dimmed text and preserves book artwork and 
     document.documentElement.style.setProperty("--vscode-editor-background", dark ? "#000" : "#fff");
     document.body.classList.remove("vscode-high-contrast", "vscode-high-contrast-light", "vscode-light");
     document.body.classList.add(name);
+    if (name === "vscode-high-contrast-light") document.body.classList.add("vscode-high-contrast");
+    document.documentElement.style.setProperty("--vscode-contrastBorder", dark ? "#6fc3df" : "#0f4a85");
   }, { name: theme, dark: theme === "vscode-high-contrast" });
 
   const original = await appearance();
@@ -285,6 +287,11 @@ test("VS Code high contrast restores dimmed text and preserves book artwork and 
     const actual = await appearance();
     assert.equal(actual.textOpacity, 1);
     assert.equal(actual.color, color);
+    const dark = hostTheme === "vscode-high-contrast";
+    const rule = dark ? "rgb(111, 195, 223)" : "rgb(15, 74, 133)";
+    assert.equal(await text.locator("html").evaluate((node) => getComputedStyle(node).colorScheme), dark ? "dark" : "light");
+    assert.equal(await text.locator("#wide-code").evaluate((node) => getComputedStyle(node).borderLeftColor), rule);
+    assert.equal(await page.locator("#theme").evaluate((node) => getComputedStyle(node).borderLeftColor), rule);
     assert.ok(Math.abs(actual.svgOpacity - original.svgOpacity) < .001);
     assert.equal(actual.svgFill, original.svgFill);
     assert.equal(actual.imageOpacity, original.imageOpacity);
