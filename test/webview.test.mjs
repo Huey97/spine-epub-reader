@@ -1402,6 +1402,31 @@ test("A publisher-constrained body scrolls, saves its passage, and turns at its 
   assert.deepEqual(state.errors, []);
 });
 
+test("Reading progress prefers a scrollable root over an inner body", async (t) => {
+  for (const overflow of ["auto", "hidden"]) {
+    const entries = testEntries();
+    entries["OPS/Styles/main.css"] += `html { min-height:1500px;overflow:${overflow} } body { max-height:340px;overflow-y:auto }`;
+    const input = await Epub.open(await fixtureBytes(entries), "root-scroll-fixture");
+    t.after(() => input.dispose());
+    const { page, text, state } = await browserReader(t, { book: input });
+    const root = text.locator("html");
+    assert.ok(await root.evaluate((node) => node.scrollHeight - node.clientHeight > 500));
+    await text.locator("#start").hover();
+    await page.mouse.wheel(0, 240);
+    await page.waitForFunction(() => document.querySelector("#chapter").contentDocument.body.scrollTop > 0);
+    assert.equal(await root.evaluate((node) => node.scrollTop), 0);
+    if (overflow === "auto") {
+      assert.equal(await page.locator("#progress-bar").evaluate((node) => node.value), 0);
+      const { x, y, width, height } = await page.locator("#chapter").boundingBox();
+      await page.mouse.move(x + width / 2, y + height - 30);
+      await page.mouse.wheel(0, 260);
+      await page.waitForFunction(() => document.querySelector("#chapter").contentWindow.scrollY > 0);
+    }
+    await page.waitForFunction(() => document.querySelector("#progress-bar").value > 0);
+    assert.deepEqual(state.errors, []);
+  }
+});
+
 test("Page and Space keys scroll within chapters and cross edges once per press in RTL books", async (t) => {
   const { page, text, state } = await browserReader(t, { bookInfo: { ...book.info, rtl: true }, delay: 250 });
   const root = text.locator("html");

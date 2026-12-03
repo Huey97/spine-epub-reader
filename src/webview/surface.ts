@@ -675,13 +675,15 @@ export class Surface {
     if (this.chapter?.viewport) return root;
     const body = this.doc.body;
     const horizontal = Boolean(this.horizontalFlow);
-    if (this.scrollExtent(root, horizontal) > 2 || this.scrollExtent(body, horizontal) <= 2) return root;
+    if (this.scrollExtent(body, horizontal) <= 2) return root;
     // A visible root can use the body's overflow for the viewport. Only a separate body scrollport scrolls itself.
     const rootStyle = this.win.getComputedStyle(root);
+    const rootOverflow = horizontal ? rootStyle.overflowX : rootStyle.overflowY;
+    if (rootOverflow === "visible" || (rootOverflow !== "hidden" && rootOverflow !== "clip" &&
+        this.scrollExtent(root, horizontal) > 2)) return root;
     const bodyStyle = this.win.getComputedStyle(body);
     const bodyOverflow = horizontal ? bodyStyle.overflowX : bodyStyle.overflowY;
-    const rootOverflow = horizontal ? rootStyle.overflowX : rootStyle.overflowY;
-    return rootOverflow !== "visible" && /^(auto|scroll|overlay)$/.test(bodyOverflow) ? body : root;
+    return /^(auto|scroll|overlay)$/.test(bodyOverflow) ? body : root;
   }
 
   private scrollExtent(element: Element, horizontal: boolean): number {
