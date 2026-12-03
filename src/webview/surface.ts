@@ -115,6 +115,8 @@ html, body { margin: 0; }
 :where(:root:not([data-spine-fixed])) :where(th) { overflow-wrap: normal; }
 :where(:root:not([data-spine-fixed])) :where(th code, th kbd, th samp) { overflow-wrap: anywhere; }
 :where(:root:not([data-spine-fixed])) :where(th, td) { border: 1px solid var(--spine-rule); padding: .3em .6em; }
+:where(:root:not([data-spine-fixed])) :where(table:has(th :is(code, kbd, samp)) :is(th, td)) { padding-inline: .35em; }
+:where(:root:not([data-spine-fixed])) :where(th:has(:is(code, kbd, samp))) { line-height: 1.32; text-wrap: balance; }
 :where(:root:not([data-spine-fixed])) :where(pre) { white-space: pre; border: 1px solid var(--spine-rule); border-radius: 4px; padding: .8em 1em; tab-size: 4; }
 :where(:root:not([data-spine-fixed])) :where(code, kbd, samp, pre) { font-family: ${monospace}; font-size: .91em; }
 :where(:root:not([data-spine-fixed])) :where(pre code) { font-size: inherit; }
@@ -743,7 +745,13 @@ export class Surface {
 
   bookmarkLabel(saved: Position): string {
     const text = saved.block === undefined ? this.markers[0] : this.blocks.get(saved.block);
-    return (text?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const label = (text?.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (label.length <= 120) return label;
+    const limit = 119; // Reserve one character for the ellipsis.
+    const words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(label);
+    const boundary = words.containing(limit)!.index;
+    const end = boundary || new Intl.Segmenter().segment(label).containing(limit)!.index;
+    return label.slice(0, end).trimEnd() + "…";
   }
 
   private get readingScroller(): HTMLElement {
