@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import { Epub, externalReference, maxFileSize } from "./epub";
+import { Epub, externalReference, maxBufferedFileSize } from "./epub";
 import { BookError, chapterWeight, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
 import { viewHtml } from "./webview/html";
 
@@ -73,7 +73,8 @@ async function openBook(uri: vscode.Uri): Promise<Epub> {
   if (uri.scheme === "file") return Epub.open(uri.fsPath, title);
   let bytes: Uint8Array;
   try {
-    if ((await vscode.workspace.fs.stat(uri)).size > maxFileSize) throw new BookError("archiveLimit");
+    // Non-file URI providers return a complete buffer, unlike file-backed archives.
+    if ((await vscode.workspace.fs.stat(uri)).size > maxBufferedFileSize) throw new BookError("archiveLimit");
     bytes = await vscode.workspace.fs.readFile(uri);
   } catch (cause) {
     throw cause instanceof BookError ? cause : new BookError("readFile", { cause });

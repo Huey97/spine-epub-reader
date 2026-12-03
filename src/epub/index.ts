@@ -6,7 +6,7 @@ import { readPackage, type Publication } from "./package";
 
 export { BookError } from "../model";
 export { externalReference, resolveReference } from "./paths";
-export { maxFileSize } from "./archive";
+export { maxBufferedFileSize, maxFileSize } from "./archive";
 
 const maxSearchResults = 100;
 const maxCacheEntries = 4;

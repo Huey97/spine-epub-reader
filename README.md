@@ -104,7 +104,7 @@ We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the
 
 If an EPUB lists the same chapter more than once, Spine tracks progress and bookmarks for each occurrence. Links in the book open the first occurrence in the main reading order.
 
-Spine reads the book index up front, then loads chapters and their assets as needed. Read **DRM-free EPUB 2 and 3** files up to **160 MiB** with scrolling chapters and zoom for basic single-page fixed layouts. Spine loads up to **20 MiB** of embedded resources per chapter and shows placeholders for images that exceed that budget. Pagination, spreads, audio, video, and media overlays are outside the current scope.
+Spine reads the book index up front, then loads chapters and their assets as needed. It opens **DRM-free EPUB 2 and 3** files up to **1,024 MiB (1 GiB)** from disk. Virtual file systems that send the whole file to the extension host have a **160 MiB** limit. Read by scrolling through chapters or zoom in on basic single-page fixed layouts. Spine loads up to **20 MiB** of embedded resources per chapter and shows placeholders for images that exceed that budget. A scanned EPUB that stores many pages in one chapter can hit this limit. Pagination, spreads, audio, video, and media overlays are outside the current scope.
 
 Spine prepares the adjacent chapter as you approach the page edge. One continuous trackpad gesture in the same direction crosses at most one chapter boundary. Scroll back past the edge to pick up at the end of the previous page. If a chapter fails to load, retry it from the reading pane or skip to the next page.
 

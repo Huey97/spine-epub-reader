@@ -5,7 +5,8 @@ import { fromBuffer, open, type Entry, type ZipFile } from "yauzl";
 import { BookError } from "../model";
 
 export const MiB = 1024 * 1024;
-export const maxFileSize = 160 * MiB;
+export const maxFileSize = 1024 * MiB;
+export const maxBufferedFileSize = 160 * MiB;
 const maxExpandedSize = 1024 * MiB;
 const maxEntries = 20_000;
 const options = { lazyEntries: true, autoClose: false, strictFileNames: true, validateEntrySizes: true };
@@ -23,6 +24,7 @@ export class Archive {
   }
 
   static async open(source: ArchiveSource): Promise<Archive> {
+    const sizeLimit = typeof source === "string" ? maxFileSize : maxBufferedFileSize;
     if (typeof source === "string") {
       let size: number;
       try {
@@ -32,8 +34,8 @@ export class Archive {
       } catch (cause) {
         throw new BookError("readFile", { cause });
       }
-      if (size > maxFileSize) throw new BookError("archiveLimit");
-    } else if (source.byteLength > maxFileSize) {
+      if (size > sizeLimit) throw new BookError("archiveLimit");
+    } else if (source.byteLength > sizeLimit) {
       throw new BookError("archiveLimit");
     }
 
@@ -52,7 +54,7 @@ export class Archive {
 
     const archive = new Archive(zip);
     try {
-      if (zip.entryCount > maxEntries || (zip as ZipFile & { fileSize: number }).fileSize > maxFileSize) {
+      if (zip.entryCount > maxEntries || (zip as ZipFile & { fileSize: number }).fileSize > sizeLimit) {
         throw new BookError("archiveLimit");
       }
       await archive.index();

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, open as openFile, rm, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { Epub, externalReference, maxFileSize, resolveReference } from "../dist/test/epub/index.mjs";
+import { Epub, externalReference, maxBufferedFileSize, resolveReference } from "../dist/test/epub/index.mjs";
 import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
 
 async function open(t, options) {
@@ -464,19 +464,53 @@ test("IDPF obfuscation accepts an extensionless SFNT font declared in the manife
   assert.deepEqual(Buffer.from(chapter.assets[index].bytes), font);
 });
 
-test("Corrupt ZIP, missing OPF and oversized files have actionable errors", async (t) => {
+test("Corrupt ZIP and missing OPF have actionable errors", async () => {
   await assert.rejects(Epub.open(Buffer.from("not a zip"), "book"), { code: "invalidBook" });
   const entries = testEntries();
   delete entries["OPS/book.opf"];
   await assert.rejects(Epub.open(await fixtureBytes(entries), "book"), { code: "missingPackage" });
   entries["OPS/book.opf"] = "<package><unclosed></package>";
   await assert.rejects(Epub.open(await fixtureBytes(entries), "book"), { code: "invalidBook" });
+});
+
+test("File-backed EPUBs open at the 1024 MiB archive limit and reject a larger file", async (t) => {
+  const archiveSizeLimit = 1024 ** 3;
   const directory = await mkdtemp(join(tmpdir(), "spine-limit-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "large.epub");
-  await writeFile(file, "");
-  await truncate(file, maxFileSize + 1);
+  const fixture = await fixtureBytes(testEntries());
+  const endRecordOffset = fixture.length - 22;
+  assert.equal(fixture.readUInt32LE(endRecordOffset), 0x06054b50);
+  const directoryOffsetField = endRecordOffset + 16;
+  const originalDirectoryOffset = fixture.readUInt32LE(directoryOffsetField);
+  const directoryLength = fixture.length - originalDirectoryOffset;
+  const sparseDirectoryOffset = archiveSizeLimit - directoryLength;
+  fixture.writeUInt32LE(sparseDirectoryOffset, directoryOffsetField);
+
+  // Move the central directory to the end of a sparse file without padding the ZIP entries.
+  const handle = await openFile(file, "w");
+  try {
+    await handle.write(fixture, 0, originalDirectoryOffset, 0);
+    await handle.write(fixture, originalDirectoryOffset, directoryLength, sparseDirectoryOffset);
+  } finally {
+    await handle.close();
+  }
+  const readable = await Epub.open(file, "book");
+  try {
+    assert.equal(readable.info.title, "数据库读本");
+    assert.match((await readable.chapter(paths.second)).markup, /从 WAL 到恢复/);
+  } finally {
+    readable.dispose();
+  }
+
+  await truncate(file, archiveSizeLimit + 1);
   await assert.rejects(Epub.open(file, "book"), { code: "archiveLimit" });
+});
+
+test("Buffered EPUBs reject files above their 160 MiB memory limit", async () => {
+  assert.equal(maxBufferedFileSize, 160 * 1024 ** 2);
+  const oversized = new Uint8Array(maxBufferedFileSize + 1);
+  await assert.rejects(Epub.open(oversized, "book"), { code: "archiveLimit" });
 });
 
 test("A damaged chapter can be skipped and search reports it", async (t) => {
