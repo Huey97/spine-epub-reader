@@ -280,6 +280,7 @@ button:disabled { opacity: .45; }
   #close-sidebar { display: grid; place-items: center; min-height: 28px; min-width: 28px; padding: 2px; font-size: 17px; }
   #search-form { position: sticky; inset-block-start: 0; z-index: 1; background: var(--chrome); }
   #search-results button { scroll-margin-block-start: 38px; }
+  .sidebar:not([hidden]) ~ .stage #match-status { z-index: 3; align-self: end; margin: 0 0 12px; }
 }
 @media (max-width: 500px) {
   .tool-label, .chapter-label { display: none; }

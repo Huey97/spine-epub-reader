@@ -752,6 +752,32 @@ test("Search reports hidden matches and still steps to the next visible result",
     CSS.highlights.get("spine-search-match")?.values().next().value?.toString()), "calibration threshold");
 });
 
+test("A hidden match notice remains readable with Search open on a narrow split", async (t) => {
+  const entries = testEntries({ extra: '<p style="display:none">Hidden calibration note</p>' });
+  const hiddenBook = await Epub.open(await fixtureBytes(entries), "hidden-search-split");
+  t.after(() => hiddenBook.dispose());
+  const { page } = await browserReader(t, { book: hiddenBook, viewport: { width: 468, height: 610 } });
+  await page.locator("#search-button").press("Enter");
+  const input = page.locator("#search-input");
+  await input.fill("Hidden calibration note");
+  await page.keyboard.press("Enter");
+  await page.getByText("1 matching passage.", { exact: true }).waitFor();
+  await page.keyboard.press("Enter");
+  const notice = page.getByText("This match can’t be shown in the current layout.", { exact: true });
+  await notice.waitFor();
+  assert.equal(await notice.evaluate((node) => {
+    // The notice passes pointer input through, so enable hit testing to check its paint order.
+    node.style.pointerEvents = "auto";
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const uncovered = Array.from(range.getClientRects()).every(({ left, right, top, height }) =>
+      [left + 2, right - 2].every((x) => document.elementFromPoint(x, top + height / 2) === node));
+    node.style.removeProperty("pointer-events");
+    return uncovered;
+  }), true);
+  assert.equal(await input.evaluate((node) => document.activeElement === node), true);
+});
+
 test("Search shortcuts distinguish the book and workspace, and book matches have a live status", async (t) => {
   const { page, text, state } = await browserReader(t);
   const contents = page.locator("#contents-button");
