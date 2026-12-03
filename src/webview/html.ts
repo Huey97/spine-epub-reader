@@ -80,13 +80,22 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
   <div class="workspace">
     <aside id="sidebar" class="sidebar" hidden>
       <h2 id="sidebar-heading">${t("contents")}</h2>
-      <nav id="toc" aria-label="${t("contents")}"></nav>
+      <div id="contents-area">
+        <form id="publisher-pages" hidden>
+          <label for="publisher-page">${t("bookPage")}</label>
+          <select id="publisher-page"></select>
+          <button type="submit">${t("goToPage")}</button>
+        </form>
+        <input id="toc-filter" type="search" placeholder="${t("filterContents")}" aria-label="${t("filterContents")}" maxlength="120" hidden>
+        <p id="toc-filter-status" role="status" hidden>${t("noMatchingSections")}</p>
+        <nav id="toc" aria-label="${t("contents")}"></nav>
+      </div>
       <div id="search-area" hidden>
         <form id="search-form" role="search">
           <input id="search-input" type="search" placeholder="${t("searchPlaceholder")}" aria-label="${t("searchBook")}" maxlength="120" required>
           <button type="submit">${t("search")}</button>
         </form>
-        <p id="search-status" role="status" hidden></p>
+        <p id="search-status" role="status" aria-atomic="true"></p>
         <ol id="search-results"></ol>
       </div>
       <div id="bookmarks-area" hidden>

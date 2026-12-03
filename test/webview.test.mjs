@@ -7,7 +7,7 @@ import { Epub } from "../dist/test/epub/index.mjs";
 import { viewHtml } from "../dist/test/webview/html.mjs";
 import { fixtureBytes, paths, testEntries } from "./fixtures.mjs";
 
-let browser, server, origin, book;
+let browser, server, origin, book, contrastBook;
 const css = await readFile(new URL("../media/reader.css", import.meta.url));
 const reader = await readFile(new URL("../dist/reader.js", import.meta.url));
 
@@ -20,12 +20,29 @@ before(async () => {
       '<script>document.body.setAttribute("data-script-ran", "true");</script>' +
       '<p><a href="#inline-note">行内脚注</a> <a epub:type="noteref" href="notes.xhtml#missing">缺失脚注</a></p>' +
       '<p><a epub:type="noteref" href="notes.xhtml#image-note">图像脚注</a></p>' +
+      '<p><a href="#para-18">返回日志细节</a></p>' +
       '<aside id="inline-note" role="doc-footnote" aria-hidden="true" style="display:none!important"><p>本章脚注内容。</p></aside>' +
       '<div style="display:none">' + '<p>Publisher-hidden material.</p>'.repeat(96) + '</div>',
   });
   fixture[paths.notes] = fixture[paths.notes].replace("</body>",
     '<img id="image-note" src="../Art/事务日志.png" alt="図の注釈"/></body>');
   book = await Epub.open(await fixtureBytes(fixture), "fixture");
+  const contrast = testEntries();
+  contrast[paths.first] = contrast[paths.first].replace('<p class="caption"',
+    '<div id="dim-book-section" style="opacity:.4!important"><section id="dim-summary">' +
+    '<p id="dim-copy" style="color:#333!important">重要：读取事务日志并检查恢复点。</p>' +
+    '<svg id="dim-svg" xmlns="http://www.w3.org/2000/svg" width="60" height="30" viewBox="0 0 60 30" style="opacity:.75">' +
+    '<rect width="60" height="30" fill="#126958"/></svg></section></div>' +
+    '<div id="dim-image-wrapper" style="opacity:.35"><img id="dim-image" src="../Art/事务日志.png" width="64"/></div>' +
+    '<p id="transparent-decoration" style="opacity:0">Transparent publisher decoration</p>' +
+    '<p><span id="sample-sc">恢复</span> <span id="sample-tc" lang="zh-Hant-TW">復原</span> ' +
+    '<span id="sample-hk" lang="zh-HK">復原</span> <span id="sample-ja" lang="ja">復旧</span> ' +
+    '<span id="sample-ko" lang="ko">복구</span> <span id="sample-en" lang="en">Recovery</span></p>' +
+    '<pre><code><span id="sample-code">git diff --stat</span></code></pre>' +
+    '<p class="caption"');
+  contrast["OPS/Styles/main.css"] += '#dim-summary {opacity:.5!important}';
+  contrast[paths.fixed] = contrast[paths.fixed].replace("top:80px", "top:80px;opacity:.3;color:#263331");
+  contrastBook = await Epub.open(await fixtureBytes(contrast), "contrast-fixture");
   server = createServer((req, res) => {
     if (req.url === "/reader.js") {
       res.setHeader("Content-Type", "text/javascript; charset=utf-8");
@@ -51,13 +68,15 @@ after(async () => {
   server?.closeAllConnections();
   server?.close();
   book?.dispose();
+  contrastBook?.dispose();
 });
 
 async function browserReader(t, options = {}) {
+  const currentBook = options.book ?? book;
   const page = await browser.newPage({ viewport: options.viewport ?? { width: 1160, height: 800 } });
   page.setDefaultTimeout(7000);
   t.after(() => page.close());
-  const state = { messages: [], errors: [], requests: [], position: undefined, preferences: undefined, bookmarks: [] };
+  const state = { messages: [], errors: [], requests: [], position: options.position, preferences: undefined, bookmarks: [] };
   page.on("pageerror", (error) => state.errors.push(error.message));
   page.on("request", (request) => state.requests.push(request.url()));
   await page.exposeBinding("spineHostAction", async (_, message) => {
@@ -65,14 +84,14 @@ async function browserReader(t, options = {}) {
     let response;
     if (message.type === "ready") {
       response = options.error ? { type: "error", code: options.error } : {
-        type: "book", book: book.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks,
+        type: "book", book: options.bookInfo ?? currentBook.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks,
       };
     } else if (message.type === "chapter" || message.type === "footnote") {
       const delay = message.type === "footnote" ? options.noteDelay : message.path === paths.second && options.delay;
       if (delay) {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
-      const chapter = await book.chapter(message.path);
+      const chapter = await currentBook.chapter(message.path);
       response = { type: message.type, id: message.id, chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) } };
     } else if (message.type === "saveBookmark") {
       const existing = state.bookmarks.some((entry) => entry.position.path === message.position.path && entry.position.block === message.position.block);
@@ -86,7 +105,7 @@ async function browserReader(t, options = {}) {
     } else if (message.type === "preferences") {
       state.preferences = message.value;
     } else if (message.type === "search") {
-      response = { type: "search", id: message.id, ...await book.search(message.query) };
+      response = { type: "search", id: message.id, ...await currentBook.search(message.query) };
     }
     if (response && !page.isClosed()) await page.evaluate((data) => window.postMessage(data, "*"), response);
   });
@@ -132,6 +151,81 @@ test("Renders Chinese text, inline math, embedded image and publisher CSS", asyn
   if (process.env.SPINE_UI_CAPTURE) await page.screenshot({ path: process.env.SPINE_UI_CAPTURE });
 });
 
+test("VS Code high contrast restores dimmed text and preserves book artwork and fixed pages", async (t) => {
+  const { page, text } = await browserReader(t, { book: contrastBook });
+  const appearance = () => text.locator("#dim-copy").evaluate((node) => {
+    const style = (id) => getComputedStyle(node.ownerDocument.getElementById(id));
+    const outer = style("dim-book-section").opacity;
+    const inner = style("dim-summary").opacity;
+    return {
+      color: getComputedStyle(node).color,
+      textOpacity: Number(outer) * Number(inner),
+      svgOpacity: Number(outer) * Number(inner) * Number(style("dim-svg").opacity),
+      svgFill: getComputedStyle(node.ownerDocument.querySelector("#dim-svg rect")).fill,
+      imageOpacity: Number(style("dim-image-wrapper").opacity) * Number(style("dim-image").opacity),
+      transparent: style("transparent-decoration").opacity,
+    };
+  });
+  const selectVSCodeTheme = (theme) => page.evaluate(({ name, dark }) => {
+    document.documentElement.style.setProperty("--vscode-editor-foreground", dark ? "#fff" : "#000");
+    document.documentElement.style.setProperty("--vscode-editor-background", dark ? "#000" : "#fff");
+    document.body.classList.remove("vscode-high-contrast", "vscode-high-contrast-light", "vscode-light");
+    document.body.classList.add(name);
+  }, { name: theme, dark: theme === "vscode-high-contrast" });
+
+  const original = await appearance();
+  assert.equal(original.textOpacity, .2);
+  assert.equal(original.color, "rgb(51, 51, 51)");
+
+  for (const [hostTheme, color] of [["vscode-high-contrast", "rgb(255, 255, 255)"], ["vscode-high-contrast-light", "rgb(0, 0, 0)"]]) {
+    await selectVSCodeTheme(hostTheme);
+    await text.locator("html[data-spine-contrast]").waitFor({ state: "attached" });
+    const actual = await appearance();
+    assert.equal(actual.textOpacity, 1);
+    assert.equal(actual.color, color);
+    assert.ok(Math.abs(actual.svgOpacity - original.svgOpacity) < .001);
+    assert.equal(actual.svgFill, original.svgFill);
+    assert.equal(actual.imageOpacity, original.imageOpacity);
+    assert.equal(actual.transparent, "0");
+  }
+
+  await selectVSCodeTheme("vscode-light");
+  await text.locator("html[data-spine-contrast]").waitFor({ state: "detached" });
+  assert.deepEqual(await appearance(), original);
+
+  await selectVSCodeTheme("vscode-high-contrast");
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor({ state: "visible" });
+  await page.locator("#next").click();
+  assert.deepEqual(await text.locator("#fixed-heading").evaluate((node) => {
+    const { color, opacity } = getComputedStyle(node);
+    return { color, opacity };
+  }), { color: "rgb(38, 51, 49)", opacity: "0.3" });
+});
+
+test("Reading fonts follow passage language and keep highlighted technical text monospaced", async (t) => {
+  const { page, text } = await browserReader(t, { book: contrastBook });
+  const families = () => text.locator("#sample-sc").evaluate((node) => {
+    const ids = ["sc", "tc", "hk", "ja", "ko", "en", "code"];
+    return ids.map((id) => getComputedStyle(node.ownerDocument.getElementById(`sample-${id}`)).fontFamily);
+  });
+  const original = await families();
+  assert.match(original[0], /^Georgia/);
+  assert.match(original[6], /monospace$/);
+  await page.locator("#appearance-button").click();
+  for (const [choice, face] of [["sans", "Sans"], ["serif", "Serif"]]) {
+    await page.locator("#font").selectOption(choice);
+    const actual = await families();
+    for (const [index, region] of ["SC", "TC", "HK", "JP", "KR"].entries()) {
+      assert.match(actual[index], new RegExp(`Noto ${face} CJK ${region}`));
+    }
+    assert.doesNotMatch(actual[5], /CJK/);
+    assert.equal(actual[6], original[6]);
+  }
+  await page.locator("#font").selectOption("book");
+  assert.deepEqual(await families(), original);
+});
+
 test("Responsive images recover when a resize makes a local source available again", async (t) => {
   const { page, text } = await browserReader(t);
   const image = text.locator("#responsive img");
@@ -174,6 +268,26 @@ test("Narrow split editor keeps long code and tables scrollable and the selected
   assert.deepEqual(state.errors, []);
 });
 
+test("A manual reading theme updates the chrome palette in a dark VS Code window", async (t) => {
+  const { page } = await browserReader(t);
+  await page.evaluate(() => {
+    document.body.classList.add("vscode-dark");
+    document.documentElement.style.setProperty("--vscode-editor-background", "#202020");
+    document.documentElement.style.setProperty("--vscode-editor-foreground", "#cccccc");
+  });
+  await page.locator("#appearance-button").click();
+  await page.locator("#theme").selectOption("sepia");
+  const palette = await page.locator(".toolbar").evaluate((toolbar) => {
+    const canvas = document.createElement("canvas");
+    const canvasContext = canvas.getContext("2d");
+    canvasContext.fillStyle = getComputedStyle(toolbar).backgroundColor;
+    canvasContext.fillRect(0, 0, 1, 1);
+    return { red: canvasContext.getImageData(0, 0, 1, 1).data[0], scheme: getComputedStyle(document.body).colorScheme };
+  });
+  assert.ok(palette.red >= 230, "the sepia surface should also tint the toolbar");
+  assert.equal(palette.scheme, "light");
+});
+
 test("Appearance controls remain reachable in a short split editor", async (t) => {
   const { page } = await browserReader(t, { viewport: { width: 450, height: 182 } });
   await page.locator("#appearance-button").click();
@@ -209,6 +323,111 @@ test("Footnotes, return location, whole-book search and chapter keyboard navigat
   await page.keyboard.press("ArrowLeft");
   await text.locator("#start").waitFor();
   assert.deepEqual(state.errors, []);
+});
+
+test("Search shortcuts distinguish the book and workspace, and book matches have a live status", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  const contents = page.locator("#contents-button");
+  const input = page.locator("#search-input");
+  const chapterLink = text.getByRole("link", { name: "术语脚注" });
+  await contents.press("Control+Shift+f");
+  assert.equal(await input.isVisible(), false);
+  assert.equal(state.messages.some((message) => message.type === "workspaceSearch"), false);
+  await chapterLink.press("Control+Shift+f");
+  assert.equal(await input.isVisible(), false);
+  assert.equal(state.messages.filter((message) => message.type === "workspaceSearch").length, 1);
+  await chapterLink.press("Control+f");
+  await page.locator("#search-input:focus").waitFor();
+  assert.equal(await page.locator("#search-status").getAttribute("aria-atomic"), "true");
+  await input.fill("定位词");
+  await input.press("Enter");
+  await page.getByRole("status").filter({ hasText: /^1 matching passage\.$/ }).waitFor();
+  assert.equal(await page.locator("#search-results mark").innerText(), "定位词");
+  assert.equal(await input.evaluate((node) => node === document.activeElement), true);
+  await input.fill("事务日志经过检查点");
+  await input.press("Enter");
+  await page.getByRole("status").filter({ hasText: /^46 matching passages\.$/ }).waitFor();
+  await input.press("Escape");
+  await chapterLink.press("Enter");
+  const note = page.frameLocator("#footnote-content").locator("#wal-note p");
+  await note.click();
+  await page.keyboard.press("Meta+Shift+f");
+  assert.equal(state.messages.filter((message) => message.type === "workspaceSearch").length, 2);
+  await page.keyboard.press("Meta+f");
+  await page.locator("#search-input:focus").waitFor();
+  assert.equal(await page.locator("#footnote-dialog").isVisible(), false);
+  assert.deepEqual(state.errors, []);
+
+  const chinese = await browserReader(t, { chinese: true });
+  await chinese.page.locator("#contents-button").press("Meta+f");
+  const chineseInput = chinese.page.locator("#search-input:focus");
+  await chineseInput.fill("定位词");
+  await chineseInput.press("Enter");
+  await chinese.page.getByRole("status").filter({ hasText: /^找到 1 个匹配段落。$/ }).waitFor();
+});
+
+test("The current nested contents entry follows scrolled and restored reading positions", async (t) => {
+  const { page, text } = await browserReader(t);
+  const current = page.locator('#toc button[aria-current="location"]');
+  assert.equal(await current.innerText(), "事务日志");
+  await text.locator("#para-24").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await current.filter({ hasText: "日志细节" }).waitFor();
+  await text.locator("#para-8").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await current.filter({ hasText: "事务日志" }).waitFor();
+  const block = Number(await text.locator("#para-24").getAttribute("data-spine-block"));
+  const restored = await browserReader(t, { position: { path: paths.first, block, offset: 0, fraction: .5 } });
+  await restored.page.locator('#toc button[aria-current="location"]').filter({ hasText: "日志细节" }).waitFor();
+});
+
+test("Contents filtering keeps matching groups and does not load chapters until selected", async (t) => {
+  const bookInfo = {
+    ...book.info,
+    toc: [...book.info.toc, {
+      label: "附录", children: Array.from({ length: 8 }, (_, index) => ({
+        label: index === 4 ? "图表索引" : `Reference ${index + 1}`,
+        target: { path: paths.second, fragment: "examples" }, children: [],
+      })),
+    }],
+  };
+  const { page, text, state } = await browserReader(t, { bookInfo });
+  const filter = page.getByRole("searchbox", { name: "Filter contents" });
+  const chapterCount = state.messages.filter(({ type }) => type === "chapter").length;
+  await filter.fill("图表");
+  assert.equal(await page.locator("#toc").getByText("附录", { exact: true }).isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Reference 1" }).isVisible(), false);
+  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, chapterCount);
+  await filter.fill("missing contents title");
+  await page.getByText("No matching contents entries.").waitFor();
+  await filter.fill("图表");
+  await page.getByRole("button", { name: "图表索引" }).click();
+  await text.locator("#examples").waitFor();
+});
+
+test("Publisher page labels open their fragment and support returning to the reading position", async (t) => {
+  const bookInfo = { ...book.info, pages: [
+    { label: "iv", target: { path: paths.first, fragment: "para-18" } },
+    { label: "A-3", target: { path: paths.second, fragment: "examples" } },
+  ] };
+  const { page, text, state } = await browserReader(t, { bookInfo });
+  await text.locator("#para-23").evaluate((element) => element.scrollIntoView());
+  await page.getByRole("combobox", { name: "Book page" }).selectOption({ label: "A-3" });
+  await page.getByRole("button", { name: "Go", exact: true }).click();
+  await text.locator("#examples").waitFor();
+  assert.equal(state.messages.filter(({ type, path }) => type === "chapter" && path === paths.second).length, 1);
+  await page.locator("#back").click();
+  await text.locator("#para-23").waitFor();
+  const isNear = await text.locator("#para-23").evaluate((element) => Math.abs(element.getBoundingClientRect().top) < 90);
+  assert.equal(isNear, true);
+});
+
+test("Keyboard cross-reference jumps focus the same-chapter and cross-chapter targets", async (t) => {
+  const { page, text } = await browserReader(t);
+  await text.getByRole("link", { name: "返回日志细节" }).press("Enter");
+  await text.locator("#para-18:focus").waitFor();
+  assert.equal(await text.locator("#para-18").getAttribute("tabindex"), "-1");
+  await text.getByRole("link", { name: "继续阅读第二章" }).press("Enter");
+  await text.locator("#examples:focus").waitFor();
+  assert.equal(await page.locator('#toc button[aria-current="location"]').innerText(), "恢复示例");
 });
 
 test("Footnote previews show the referenced passage, use reader typography and restore keyboard focus", async (t) => {

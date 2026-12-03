@@ -31,3 +31,16 @@ Spine 结合这些公开的使用场景独立实现，项目源码按 MIT 授权
 epub.js 的用户曾在一部超过 800 节的大书上报告全书定位生成耗时过长，也有切章后样式地址没有重写的报告。Office Viewer 和其他采用 epub.js 的应用各自有不同的缓存和集成方式。加载耗时会受发布版本、缓存和样书影响。 [定位生成反馈](https://github.com/futurepress/epub.js/issues/1110) · [切章 CSS 反馈](https://github.com/futurepress/epub.js/issues/1380)
 
 Spine 首版采用按章滚动。它索引 ZIP、读取 OPF 和目录，再从归档读取当前章及其资源。图文书的后续图片在相应章节出现时读取，全文搜索由用户触发。正文 CSS 可以独立关闭，字体缩放和窗口重排会以阅读段落作锚。固定版式采用单页缩放。
+
+## 0.3.0 复核与改进
+
+2026 年 12 月 3 日由三位 Codex 6.2 Astra Ultra 和三位 Codex 6.2 Sol Ultra 分别复核 VS Code 扩展、独立 EPUB 阅读器、维护者反馈和阅读系统规范。用 Spine 的生成样书和实际 VS Code 核实适用的场景。
+
+| 场景 | 上游依据 | Spine 改进 |
+| --- | --- | --- |
+| 工作区搜索与书内搜索 | VS Code 将 Ctrl/Cmd+Shift+F 分配给工作区搜索。Office Viewer 的 EPUB 内嵌框架也处理修饰键的转发。 [VS Code 快捷键](https://code.visualstudio.com/docs/reference/default-keybindings#_search) · [Office Viewer 阅读器](https://github.com/cweijan/vscode-office/blob/main/src/react/view/epub/Epub.tsx) | 在书页和脚注内保留工作区搜索，在正文中用 Ctrl/Cmd+F 查全书。已在安装后的 VS Code 中检查真实文件搜索结果。 |
+| 搜索等待与反馈 | epub.js 有大书生成全量位置时的等待反馈。WCAG 的搜索示例要求状态消息表达完成结果。 [epub.js 反馈](https://github.com/futurepress/epub.js/issues/1110) · [搜索状态](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) | 首次搜索按需读正文。单本书最多缓存 512 章和约 4 MiB 的归一化段落文本，搜索取消时终止在读归档流。结果按段落列出，摘录标出匹配文字，状态区播报数量。 |
+| 找回章内位置 | Office Viewer 用位置事件更新当前目录项。Thorium 的快捷键支持定位到最近章节标题。Plain Sight Reader 提供章节快速跳转。 [Office Viewer](https://github.com/cweijan/vscode-office/blob/main/src/react/view/epub/Epub.tsx) · [Thorium](https://github.com/edrlab/thorium-reader/wiki/Keyboard-shortcuts) · [Plain Sight Reader](https://github.com/saad-works/plain-sight-reader#commands) | 滚动和恢复时更新当前小节。目录较长时提供按标题筛选，保留父级上下文。键盘跟随引用后，焦点进入目标位置。 |
+| 出版社页码 | EPUB 阅读系统规范建议提供跳转到 `page-list` 的能力。Thorium 有学术读者希望更容易找到印刷页码。Foliate 同时处理 EPUB 3 和 NCX 的页列表。 [阅读系统规范](https://www.w3.org/TR/epub-rs-33/#sec-nav) · [读者反馈](https://github.com/edrlab/thorium-reader/issues/3449) · [Foliate 实现](https://github.com/johnfactotum/foliate-js/blob/main/epub.js) | 书籍提供页列表时，在目录里可选出版社标注的页码。保留罗马数字、非数字标签及重复标签的不同目标，允许返回原位置。 |
+| 对比度和文字显示 | renkun.reader 有正文颜色不易调整的反馈。Readium CSS 提供按语言使用系统字体的排版方案。 [阅读器反馈](https://github.com/rrfruit/read-vscode-e/issues/27) · [Readium 字体栈](https://readium.org/css/docs/CSS09-default_fonts.html) | 修复深色 VS Code 与浅色阅读主题混用时的工具栏配色。高对比度提高受出版社透明度影响的正文可读性，保留插图和固定版式。按段落语言选择已安装的东亚字体，字号和字体切换时保留代码的等宽字形。 |
+| EPUB 与 SVG 渲染 | EPUB 核心媒体类型包含 `application/font-sfnt`。SVG 规定用标题与说明为图形提供文本替代。CSS 定义了可选断行用的软连字符。 [EPUB 媒体类型](https://www.w3.org/TR/epub-33/#sec-core-media-types) · [SVG 标题与说明](https://www.w3.org/TR/SVG2/struct.html#DescriptionAndTitleElements) · [软连字符](https://www.w3.org/TR/css-text-3/#hyphenation) | 支持无扩展名的 SFNT 内嵌字体、合法 XHTML 空元素写法、SVG 标题及链接和图形目录标签。全文搜索可跨过软连字符匹配同一个词。 |

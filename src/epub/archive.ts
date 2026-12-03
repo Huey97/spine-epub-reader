@@ -105,12 +105,14 @@ export class Archive {
     return this.entries.get(path)?.uncompressedSize;
   }
 
-  async read(path: string, limit: number): Promise<Buffer> {
+  async read(path: string, limit: number, signal?: AbortSignal): Promise<Buffer> {
     const entry = this.entries.get(path);
     if (!entry) throw new BookError("invalidBook");
     if (entry.uncompressedSize > limit) throw new BookError("archiveLimit");
     let stream: Readable | undefined;
+    const cancel = () => stream?.destroy();
     try {
+      signal?.throwIfAborted();
       if (this.failure) throw this.failure;
       const data = Buffer.allocUnsafeSlow(entry.uncompressedSize);
       stream = await new Promise<Readable>((resolve, reject) => {
@@ -120,7 +122,9 @@ export class Archive {
         });
       });
       if (this.closed) throw new BookError("invalidBook");
+      signal?.throwIfAborted();
       this.streams.add(stream);
+      signal?.addEventListener("abort", cancel, { once: true });
       let offset = 0;
       for await (const chunk of stream) {
         const buffer = chunk as Buffer;
@@ -133,6 +137,7 @@ export class Archive {
     } catch (cause) {
       throw cause instanceof BookError ? cause : new BookError("invalidBook", { cause });
     } finally {
+      signal?.removeEventListener("abort", cancel);
       if (stream) {
         this.streams.delete(stream);
         stream.destroy();

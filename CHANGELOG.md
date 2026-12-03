@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Filter long contents lists, follow the active subsection while scrolling, and jump to publisher page labels in EPUB 2 and 3.
+- Keep book and workspace search shortcuts separate. Mark matching phrases in excerpts and announce the result count.
+- Make repeat searches faster with a bounded, on-demand text cache and cancel archive reads when a search is interrupted.
+- Move keyboard focus to cross-reference destinations. Improve book theme contrast, installed CJK font selection, and monospace preservation.
+- Read well-formed XHTML shorthand, extensionless SFNT fonts, and SVG accessible labels and links. Match words across discretionary hyphens.
+
 ## 0.2.1
 
 - Open a selected EPUB directly from the Explorer context menu, including when another editor is the default.

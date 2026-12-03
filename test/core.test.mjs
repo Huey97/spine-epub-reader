@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Epub, externalReference, maxFileSize, resolveReference } from "../dist/test/epub/index.mjs";
-import { fixtureBytes, illustration, paths, testEntries, writeFixture } from "./fixtures.mjs";
+import { fixtureBytes, illustration, paths, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
 
 async function open(t, options) {
   const epub = await Epub.open(await fixtureBytes(testEntries(options)), "fixture");
@@ -65,6 +65,73 @@ test("Navigation with no reachable targets falls back, and unlabeled NCX links r
   });
 });
 
+test("Graphic TOC entries use the publisher's label and preserve nested targets", async (t) => {
+  const entries = testEntries();
+  entries["OPS/nav.xhtml"] = xhtml(`<nav epub:type="toc"><ol>
+    <li><span title="Part One"><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L1 1"/></svg></span>
+      <ol><li><a href="Text/第一章.xhtml#start">Chapter <img src="Art/事务日志.png" alt="One" title="Ignored tooltip"/></a></li></ol>
+    </li>
+    <li><a href="Text/chapter%202.xhtml#examples"><img src="Art/事务日志.png" title="Chapter Two"/></a></li>
+    <li><a href="Art/page.svg"><svg xmlns="http://www.w3.org/2000/svg"><title>Illustrated page</title><desc>Long description</desc><rect width="12" height="8"><title>Legend</title></rect></svg></a></li>
+    <li><a href="Text/fixed.xhtml" title="Fixed page"><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L1 1"/></svg></a></li>
+    </ol></nav>`);
+  const book = await Epub.open(await fixtureBytes(entries), "fixture");
+  t.after(() => book.dispose());
+  assert.deepEqual(book.info.toc, [
+    { label: "Part One", target: undefined, children: [
+      { label: "Chapter One", target: { path: paths.first, fragment: "start" }, children: [] },
+    ] },
+    { label: "Chapter Two", target: { path: paths.second, fragment: "examples" }, children: [] },
+    { label: "Illustrated page", target: { path: paths.svg, fragment: undefined }, children: [] },
+    { label: "Fixed page", target: { path: paths.fixed, fragment: undefined }, children: [] },
+  ]);
+});
+
+test("EPUB 3 page navigation preserves publisher labels and order and caps the list", async (t) => {
+  const entries = testEntries();
+  entries["OPS/nav.xhtml"] = xhtml(`<nav epub:type="toc"><ol><li><a href="Text/第一章.xhtml">Contents title</a></li></ol></nav>
+    <nav epub:type="page-list" hidden="hidden"><ol>
+    <li><a href="missing.xhtml#section">Missing page</a></li>
+    <li><a href="https://example.org/print">External page</a></li>
+    <li><a href="Text/第一章.xhtml#start">iv</a></li>
+    <li><a href="Text/chapter%202.xhtml#examples">iv</a></li>
+    ${'<li><a href="Art/page.svg">Plate A</a></li>'.repeat(4_010)}
+    </ol></nav>`);
+  const book = await Epub.open(await fixtureBytes(entries), "fixture");
+  t.after(() => book.dispose());
+  assert.equal(book.info.toc[0].label, "Contents title");
+  assert.deepEqual(book.info.pages.slice(0, 3), [
+    { label: "iv", target: { path: paths.first, fragment: "start" } },
+    { label: "iv", target: { path: paths.second, fragment: "examples" } },
+    { label: "Plate A", target: { path: paths.svg, fragment: undefined } },
+  ]);
+  assert.equal(book.info.pages.length, 3_998);
+});
+
+test("NCX page navigation is available with either a legacy or EPUB 3 TOC", async (t) => {
+  const pageList = `<pageList>
+    <pageTarget id="front" type="front"><navLabel><text>i</text></navLabel><content src="Text/第一章.xhtml#start"/></pageTarget>
+    <pageTarget id="plate" type="special"><navLabel><text>Plate II</text></navLabel><content src="Art/page.svg"/></pageTarget>
+    <pageTarget id="broken" type="normal" value="2"><navLabel><text>2</text></navLabel><content src="missing.xhtml"/></pageTarget>
+    </pageList>`;
+  for (const epub2 of [true, false]) {
+    const entries = testEntries({ epub2 });
+    if (!epub2) {
+      entries["OPS/book.opf"] = entries["OPS/book.opf"].replace("</manifest>",
+        '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>');
+      entries["OPS/nav.xhtml"] = entries["OPS/nav.xhtml"].replace("事务日志", "EPUB 3 Title");
+    }
+    entries["OPS/toc.ncx"] = entries["OPS/toc.ncx"].replace("</ncx>", `${pageList}</ncx>`);
+    const book = await Epub.open(await fixtureBytes(entries), "fixture");
+    t.after(() => book.dispose());
+    assert.equal(book.info.toc[0].label, epub2 ? "事务日志" : "EPUB 3 Title");
+    assert.deepEqual(book.info.pages, [
+      { label: "i", target: { path: paths.first, fragment: "start" } },
+      { label: "Plate II", target: { path: paths.svg, fragment: undefined } },
+    ]);
+  }
+});
+
 test("File-backed ZIP supports Unicode paths and independent concurrent chapter requests", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "spine-core-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -100,6 +167,42 @@ test("Chapter keeps code, table, ruby and math, and resolves relative CSS and Un
   assert.equal(chapter.assets.length, 1);
   assert.equal(chapter.assets[0].mime, "image/png");
   assert.equal(chapter.assets[0].bytes.constructor, Uint8Array);
+});
+
+test("XML shorthand in declared XHTML preserves chapter contents, search anchors and navigation", async (t) => {
+  const entries = testEntries();
+  const path = "OPS/Text/chapter-data";
+  entries["OPS/book.opf"] = entries["OPS/book.opf"].replace("Text/%E7%AC%AC%E4%B8%80%E7%AB%A0.xhtml", "Text/chapter-data");
+  delete entries[paths.first];
+  entries[path] = xhtml('<p id="before">First paragraph</p><div id="empty" title="x > y"/>' +
+    '<p id="visible"><span id="point"/>Visible after shorthand</p>', "<style/>");
+  entries["OPS/nav.xhtml"] = xhtml('<nav epub:type="toc"><ol><li><a href="Text/chapter-data#visible">Chapter label</a></li></ol></nav>', "<style/>");
+  const book = await Epub.open(await fixtureBytes(entries), "fixture");
+  t.after(() => book.dispose());
+  assert.deepEqual(book.info.toc[0], { label: "Chapter label", target: { path, fragment: "visible" }, children: [] });
+  const chapter = await book.chapter(path);
+  assert.match(chapter.markup, /id="before" data-spine-block="1">First paragraph/);
+  assert.match(chapter.markup, /<div id="empty" title="x &gt; y" data-spine-block="2"><\/div>/);
+  assert.match(chapter.markup, /id="visible" data-spine-block="3"><span id="point"><\/span>Visible after shorthand/);
+  assert.deepEqual((await book.search("Visible after shorthand")).hits, [{
+    path, block: 3, excerpt: "Visible after shorthand", matchStart: 0, matchLength: "Visible after shorthand".length,
+  }]);
+});
+
+test("HTML and malformed XHTML retain the forgiving chapter parser", async (t) => {
+  const html = testEntries();
+  html["OPS/book.opf"] = html["OPS/book.opf"].replace('id="first" href="Text/%E7%AC%AC%E4%B8%80%E7%AB%A0.xhtml" media-type="application/xhtml+xml"',
+    'id="first" href="Text/%E7%AC%AC%E4%B8%80%E7%AB%A0.xhtml" media-type="text/html"');
+  html[paths.first] = xhtml('<p><span id="open"/>HTML text</p>');
+  const htmlBook = await Epub.open(await fixtureBytes(html), "fixture");
+  t.after(() => htmlBook.dispose());
+  assert.match((await htmlBook.chapter(paths.first)).markup, /<span id="open">HTML text<\/span>/);
+
+  const malformed = testEntries();
+  malformed[paths.first] = xhtml('<p><span id="open"/><b>Recovered text</p>');
+  const malformedBook = await Epub.open(await fixtureBytes(malformed), "fixture");
+  t.after(() => malformedBook.dispose());
+  assert.match((await malformedBook.chapter(paths.first)).markup, /<span id="open"><b>Recovered text<\/b><\/span>/);
 });
 
 test("Chapter styles preserve conditional, layered imports and ignore misplaced imports", async (t) => {
@@ -164,6 +267,32 @@ test("Fixed layout respects XHTML viewport and SVG viewBox", async (t) => {
   assert.deepEqual((await percentageBook.chapter(paths.svg)).viewport, { width: 420, height: 300 });
 });
 
+test("SVG keeps accessible descriptions and rewrites local and external links", async (t) => {
+  const entries = testEntries({ extra: '<svg xmlns="http://www.w3.org/2000/svg" aria-labelledby="chart-title"><title id="chart-title">Inline chart</title><text>Visible label</text></svg>' });
+  entries[paths.svg] = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 420 300">
+    <title>Map overview</title><desc>Map description</desc>
+    <a id="local" xlink:href="../Text/chapter%202.xhtml#examples"><title>Read examples</title><rect width="1" height="1"/></a>
+    <a id="external" href="https://example.org/map" xlink:href="../Text/fixed.xhtml" aria-label="External map"><circle r="1"/></a>
+    <a id="legacy" xlink:href="#local" xlink:title="Back to examples"><circle r="1"/></a>
+    <a id="unsafe" href="javascript:invalid()" xlink:href="#local"><title>Inactive</title><text>Blocked link</text></a>
+    </svg>`;
+  const book = await Epub.open(await fixtureBytes(entries), "fixture");
+  t.after(() => book.dispose());
+  const svg = await book.chapter(paths.svg);
+  assert.match(svg.markup, /<title>Map overview<\/title><desc>Map description<\/desc>/);
+  assert.match(svg.markup, /<a id="local" href="#" data-spine-path="OPS\/Text\/chapter 2.xhtml" data-spine-fragment="examples"><title>Read examples<\/title><rect/);
+  assert.match(svg.markup, /<a id="external" aria-label="External map" href="#" data-spine-external="https:\/\/example\.org\/map"><circle/);
+  assert.match(svg.markup, /<a id="legacy" xlink:title="Back to examples" href="#" data-spine-path="OPS\/Art\/page.svg" data-spine-fragment="local">/);
+  assert.match(svg.markup, /<a id="unsafe"><title>Inactive<\/title><text>Blocked link<\/text><\/a>/);
+  assert.doesNotMatch(svg.markup, /xlink:href|javascript:/);
+  const chapter = await book.chapter(paths.first);
+  assert.match(chapter.markup, /aria-labelledby="chart-title"[^>]*><title id="chart-title">Inline chart<\/title>/);
+  assert.doesNotMatch(chapter.markup, /Book chapter/);
+  assert.equal((await book.search("Visible label")).hits.length, 1);
+  assert.equal((await book.search("Inline chart")).hits.length, 0);
+  assert.equal((await book.search("Map description")).hits.length, 0);
+});
+
 test("Focus search supports Chinese and cross-inline matches, limits output and can stop", async (t) => {
   const book = await open(t);
   const result = await book.search(" 唯一定位词 ");
@@ -178,6 +307,10 @@ test("Focus search supports Chinese and cross-inline matches, limits output and 
   controller.abort();
   assert.equal((await book.search("事务", controller.signal)).hits.length, 0);
   const capped = await open(t, { extra: "<p>重复</p>".repeat(155) });
+  const cancelled = new AbortController();
+  const pending = capped.search("重复", cancelled.signal);
+  cancelled.abort();
+  assert.deepEqual(await pending, { hits: [], truncated: false, skipped: 0 });
   assert.equal((await capped.search("重复")).hits.length, 100);
   assert.equal((await capped.search("重复")).truncated, true);
 });
@@ -188,6 +321,17 @@ test("Search separates nested blocks and resolves loose text to a rendered ancho
   const { hits } = await book.search("Loose ending after a line break");
   assert.equal(hits.length, 1);
   assert.match((await book.chapter(paths.first)).markup, new RegExp('<span data-spine-block="' + hits[0].block + '">Loose '));
+});
+
+test("Search ignores discretionary soft hyphens and matches literal hard hyphens", async (t) => {
+  const book = await open(t, { extra: '<p id="hyphens">Inter&shy;<em>operability</em> and re-entry.</p>' });
+  const { hits } = await book.search("interoperability");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].excerpt, "Interoperability and re-entry.");
+  assert.match((await book.chapter(paths.first)).markup, new RegExp(`id="hyphens" data-spine-block="${hits[0].block}">Inter\u00ad<em>operability`));
+  assert.deepEqual((await book.search("inter\u00adoperability")).hits, hits);
+  assert.equal((await book.search("re-entry")).hits.length, 1);
+  assert.equal((await book.search("reentry")).hits.length, 0);
 });
 
 test("IDPF font obfuscation is decoded and encrypted EPUB reports its format", async (t) => {
@@ -211,6 +355,26 @@ test("IDPF font obfuscation decodes exactly the specified 1040-byte prefix", asy
   t.after(() => readable.dispose());
   const asset = (await readable.chapter(paths.first)).assets.find(({ mime }) => mime === "font/woff2");
   assert.deepEqual(Buffer.from(asset.bytes), font);
+});
+
+test("IDPF obfuscation accepts an extensionless SFNT font declared in the manifest", async (t) => {
+  const entries = testEntries({ encryption: "http://www.idpf.org/2008/embedding" });
+  entries["OPS/book.opf"] = entries["OPS/book.opf"].replace('Fonts/fixture.woff2" media-type="font/woff2"', 'Fonts/custom" media-type="application/font-sfnt"');
+  entries["META-INF/encryption.xml"] = entries["META-INF/encryption.xml"].replace("Fonts/fixture.woff2", "Fonts/custom");
+  entries["OPS/Styles/colors.css"] = entries["OPS/Styles/colors.css"].replace("Fonts/fixture.woff2", "Fonts/custom").replace('format("woff2")', 'format("opentype")');
+  delete entries["OPS/Fonts/fixture.woff2"];
+  const font = Buffer.from("OTTOtest-font-payload");
+  const scrambled = Buffer.from(font);
+  const key = createHash("sha1").update("urn:uuid:cadb1772-2467-48c3-924d-ad712887116c").digest();
+  for (let i = 0; i < scrambled.length; i++) scrambled[i] ^= key[i % key.length];
+  entries["OPS/Fonts/custom"] = scrambled;
+  const readable = await Epub.open(await fixtureBytes(entries), "fixture");
+  t.after(() => readable.dispose());
+  const chapter = await readable.chapter(paths.first);
+  const index = chapter.assets.findIndex(({ mime }) => mime === "application/font-sfnt");
+  assert.ok(index >= 0);
+  assert.ok(chapter.styles.includes(`url(spine-book-asset:${index};)`));
+  assert.deepEqual(Buffer.from(chapter.assets[index].bytes), font);
 });
 
 test("Corrupt ZIP, missing OPF and oversized files have actionable errors", async (t) => {

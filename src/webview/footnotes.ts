@@ -8,6 +8,7 @@ interface Options {
   bookLanguage: () => string | undefined;
   post: (message: FromReader) => void;
   follow: (target: Target | string) => void;
+  key: (event: KeyboardEvent) => void;
 }
 
 function preview(chapter: Chapter, fragment: string): Chapter | undefined {
@@ -66,6 +67,7 @@ export class Footnotes {
     this.creatingSurface ??= Surface.create(this.frame, this.options.language, {
       link: (target) => this.follow(target),
       key: (event) => {
+        this.options.key(event);
         if (event.key === "Escape") {
           event.preventDefault();
           this.close();

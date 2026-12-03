@@ -213,6 +213,9 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
           case "cancelSearch":
             searchController?.abort();
             break;
+          case "workspaceSearch":
+            if (panel.active) await vscode.commands.executeCommand("workbench.view.search");
+            break;
           case "search": {
             if (typeof message.query !== "string" || message.query.length > 120 || !Number.isSafeInteger(message.id)) return;
             searchController?.abort();

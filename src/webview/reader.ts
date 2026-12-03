@@ -21,6 +21,10 @@ const frame = byId<HTMLIFrameElement>("chapter");
 const stage = byId("stage");
 const message = byId("message");
 const sidebar = byId("sidebar");
+const toc = byId("toc");
+const tocFilter = byId<HTMLInputElement>("toc-filter");
+const publisherPages = byId<HTMLFormElement>("publisher-pages");
+const publisherPage = byId<HTMLSelectElement>("publisher-page");
 const contentsButton = byId<HTMLButtonElement>("contents-button");
 const searchButton = byId<HTMLButtonElement>("search-button");
 const bookmarksButton = byId<HTMLButtonElement>("bookmarks-button");
@@ -63,10 +67,11 @@ let scrollFrame = 0;
 let lastPost = 0;
 let resyncLayout = false;
 let bookmarks: Bookmark[] = [];
+let currentToc: HTMLButtonElement | undefined;
 
 const indices = new Map<string, number>();
 const mainPaths: string[] = [];
-const tocButtons: { target: Target; button: HTMLButtonElement }[] = [];
+const tocButtons = new Map<string, { fragment?: string; button: HTMLButtonElement }[]>();
 const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
 const footnotes = new Footnotes({
   language,
@@ -74,6 +79,7 @@ const footnotes = new Footnotes({
   bookLanguage: () => book?.language,
   post: (message) => vscode.postMessage(message),
   follow: followLink,
+  key,
 });
 
 function state(): void {
@@ -118,6 +124,8 @@ function scroll(): void {
   if (requested || scrollFrame) return;
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
+    if (requested) return;
+    if (display && sidebarMode === "contents") updateToc(display.path);
     updateProgress();
     if (!resyncLayout) savePosition();
   });
@@ -133,7 +141,9 @@ function assignToc(entries: TocEntry[], parent: HTMLElement): void {
       button.type = "button";
       button.textContent = entry.label;
       button.addEventListener("click", () => navigateFromSidebar(target));
-      tocButtons.push({ target, button });
+      const chapter = tocButtons.get(target.path) ?? [];
+      chapter.push({ fragment: target.fragment, button });
+      tocButtons.set(target.path, chapter);
       item.append(button);
     } else {
       const heading = document.createElement("span");
@@ -147,23 +157,58 @@ function assignToc(entries: TocEntry[], parent: HTMLElement): void {
   parent.append(list);
 }
 
-function updateToc(target: Target): void {
-  const exact = tocButtons.find((row) => row.target.path === target.path && row.target.fragment === target.fragment);
-  const current = exact ?? tocButtons.find((row) => row.target.path === target.path);
-  for (const row of tocButtons) {
-    if (row === current) row.button.setAttribute("aria-current", "location");
-    else row.button.removeAttribute("aria-current");
+function matchesContents(list: Element, query: string): boolean {
+  let found = false;
+  for (const item of Array.from(list.children) as HTMLElement[]) {
+    const label = item.firstElementChild!;
+    const matches = !query || label.textContent!.normalize("NFKC").toLowerCase().includes(query);
+    const nested = label.nextElementSibling;
+    const hasMatchingChildren = nested && matchesContents(nested, matches ? "" : query);
+    item.hidden = !matches && !hasMatchingChildren;
+    found ||= !item.hidden;
   }
+  return found;
+}
+
+function installContents(): void {
+  assignToc(book.toc, toc);
+  tocFilter.hidden = toc.querySelectorAll("li").length < 8;
+  const pages = book.pages ?? [];
+  if (!pages.length) return;
+  const counts = new Map<string, number>();
+  for (const { label } of pages) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const options = document.createDocumentFragment();
+  for (const [index, { label, target }] of pages.entries()) {
+    const text = counts.get(label) === 1 ? label : label + " · " + status(target.path);
+    options.append(new Option(text, String(index)));
+  }
+  publisherPage.replaceChildren(options);
+  publisherPages.hidden = false;
+}
+
+function updateToc(path: string): void {
+  const chapter = tocButtons.get(path);
+  const index = chapter && !frame.hidden ? surface.currentSection(chapter.map((row) => row.fragment)) : 0;
+  const current = chapter?.[index]?.button;
+  if (current === currentToc) return;
+  currentToc?.removeAttribute("aria-current");
+  currentToc = current;
+  currentToc?.setAttribute("aria-current", "location");
+  if (sidebarMode === "contents") currentToc?.scrollIntoView({ block: "nearest" });
 }
 
 function setSidebar(mode: Sidebar): void {
   sidebarMode = mode;
   sidebar.hidden = mode === "closed";
-  byId("toc").hidden = mode !== "contents";
+  byId("contents-area").hidden = mode !== "contents";
   byId("search-area").hidden = mode !== "search";
   byId("bookmarks-area").hidden = mode !== "bookmarks";
   byId("sidebar-heading").textContent = t(mode === "search" ? "searchBook" : mode === "bookmarks" ? "bookmarks" : "contents");
   for (const [key, button] of Object.entries(sidebarButtons)) button.setAttribute("aria-expanded", String(mode === key));
+  if (mode === "contents") {
+    if (display) updateToc(display.path);
+    currentToc?.scrollIntoView({ block: "nearest" });
+  }
   state();
 }
 
@@ -234,10 +279,10 @@ function loadChapter(destination: Destination, replace = false): void {
   if (!requested && display?.path === destination.path && !replace && !frame.hidden) {
     display = destination;
     surface.jump(destination);
-    updateToc(destination);
+    updateToc(destination.path);
     updateProgress();
     savePosition(true);
-    if (destination.focus) surface.focus();
+    if (destination.focus) surface.focus(destination);
     return;
   }
   if (!requested) savePosition(true);
@@ -284,16 +329,31 @@ function navigate(direction: number): boolean {
   return true;
 }
 
+function findKey(event: KeyboardEvent): boolean {
+  return event.ctrlKey !== event.metaKey && !event.altKey && event.key.toLowerCase() === "f";
+}
+
+function workspaceSearch(event: KeyboardEvent): void {
+  if (!event.shiftKey || !findKey(event) || event.currentTarget === document || !event.isTrusted ||
+    event.defaultPrevented || event.isComposing) return;
+  // VS Code forwards keyboard events from the webview, and events in its nested frames stay there.
+  event.preventDefault();
+  if (!event.repeat) vscode.postMessage({ type: "workspaceSearch" });
+}
+
 function key(event: KeyboardEvent): void {
-  if (!book || event.defaultPrevented || event.isComposing || footnotes.open) return;
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+  if (!book || event.defaultPrevented || event.isComposing) return;
+  workspaceSearch(event);
+  if (!event.shiftKey && findKey(event)) {
     event.preventDefault();
     event.stopPropagation();
+    footnotes.close(false);
     setSidebar("search");
     searchInput.focus();
     searchInput.select();
     return;
   }
+  if (footnotes.open) return;
   if (event.key === "Escape") {
     if (!appearance.hidden) {
       setAppearance(false);
@@ -314,19 +374,20 @@ function key(event: KeyboardEvent): void {
 
 function showHits(hits: SearchHit[], truncated: boolean, skipped: number): void {
   searchResults.replaceChildren();
-  const notes: string[] = [];
-  if (!hits.length) notes.push(t("noMatches"));
-  if (truncated) notes.push(t("firstMatches"));
+  const countLabel = !hits.length ? "noMatches" : truncated ? "firstMatches" : hits.length === 1 ? "oneMatch" : "matchCount";
+  const notes = [t(countLabel).replace("{count}", String(hits.length))];
   if (skipped) notes.push(t("skipped"));
   searchStatus.textContent = notes.join(" ");
-  searchStatus.hidden = notes.length === 0;
   for (const hit of hits) {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
     const chapter = document.createElement("small");
     chapter.textContent = status(hit.path);
-    button.append(chapter, document.createTextNode(hit.excerpt));
+    const match = document.createElement("mark");
+    const end = hit.matchStart + hit.matchLength;
+    match.textContent = hit.excerpt.slice(hit.matchStart, end);
+    button.append(chapter, hit.excerpt.slice(0, hit.matchStart), match, hit.excerpt.slice(end));
     button.addEventListener("click", () => navigateFromSidebar({ path: hit.path, hit: hit.block }));
     item.append(button);
     searchResults.append(item);
@@ -395,13 +456,21 @@ for (const control of [theme, font, size, spacing, publisher]) {
   }));
 }
 byId("reset").addEventListener("click", () => updateAppearance(defaults));
+tocFilter.addEventListener("input", () => {
+  const list = toc.firstElementChild;
+  if (list) byId("toc-filter-status").hidden = matchesContents(list, tocFilter.value.trim().normalize("NFKC").toLowerCase());
+});
+publisherPages.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const page = book?.pages?.[Number(publisherPage.value)];
+  if (page) navigateFromSidebar(page.target);
+});
 byId<HTMLFormElement>("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const query = searchInput.value.trim();
   if (!query) return;
   activeSearch = query;
   searching = true;
-  searchStatus.hidden = false;
   searchStatus.textContent = t("searching");
   searchResults.replaceChildren();
   vscode.postMessage({ type: "search", query, id: ++searchId });
@@ -411,7 +480,7 @@ searchInput.addEventListener("input", () => {
   if (searching) vscode.postMessage({ type: "cancelSearch" });
   searchId++;
   searching = false;
-  searchStatus.hidden = true;
+  searchStatus.textContent = "";
   searchResults.replaceChildren();
 });
 
@@ -434,7 +503,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         document.querySelector(".previous-arrow")!.textContent = "›";
         document.querySelector(".next-arrow")!.textContent = "‹";
       }
-      assignToc(book.toc, byId("toc"));
+      installContents();
       showBookmarks(data.bookmarks ?? []);
       prefs = preferences(data.preferences);
       renderControls();
@@ -458,11 +527,11 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       notice.hidden = data.chapter.omittedImages === 0;
       notice.title = t("omitted");
       notice.setAttribute("aria-label", t("omitted"));
-      updateToc(destination);
+      updateToc(destination.path);
       updateProgress();
       updateNavigation();
       savePosition(true);
-      if (destination.focus) surface.focus();
+      if (destination.focus) surface.focus(destination);
       break;
     }
     case "search":
@@ -482,7 +551,6 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       if (data.code === "search" && data.id === searchId) {
         searching = false;
         searchStatus.textContent = detail;
-        searchStatus.hidden = false;
       } else if (data.id === undefined || (data.code === "chapter" && data.id === requestId)) {
         if (requested) display = requested;
         requested = undefined;
@@ -490,7 +558,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         message.textContent = detail;
         message.hidden = false;
         stage.setAttribute("aria-busy", "false");
-        if (display) updateToc(display);
+        if (display) updateToc(display.path);
         if (book) updateNavigation();
       }
       break;

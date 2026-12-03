@@ -156,6 +156,43 @@ test("VS Code CLI installs the release VSIX in a clean profile", { skip: !cli, t
   await profile(t);
 });
 
+test("VS Code desktop keeps workspace search available from the EPUB text and toolbar",
+  { skip: !desktop, timeout: 45_000 }, async (t) => {
+    const isolate = await profile(t);
+    const filename = "Keyboard sample.epub";
+    await Promise.all([
+      writeFixture(join(isolate.workspace, filename)),
+      writeFile(join(isolate.workspace, "searchable.txt"), "workspace-marker\n"),
+    ]);
+    const { page } = await launch(isolate);
+    await fileInQuickOpen(page, filename);
+    const reader = await readerFrame(page, "数据库读本");
+    const chapter = reader.frameLocator("#chapter");
+    const chapterLink = chapter.getByRole("link", { name: "术语脚注" });
+    const workspaceInput = page.locator(".search-view textarea:focus");
+    await chapterLink.focus();
+    await page.keyboard.press("Control+Shift+f");
+    await workspaceInput.waitFor();
+    assert.equal(await reader.locator("#search-input").isVisible(), false);
+    await workspaceInput.fill("workspace-marker");
+    await workspaceInput.press("Enter");
+    await page.locator(".search-view").getByText("searchable.txt", { exact: true }).waitFor();
+
+    const contents = reader.locator("#contents-button");
+    await contents.focus();
+    await page.keyboard.press("Control+Shift+f");
+    await workspaceInput.waitFor();
+    assert.equal(await reader.locator("#search-input").isVisible(), false);
+
+    await chapterLink.focus();
+    await page.keyboard.press("Control+f");
+    const bookInput = reader.locator("#search-input:focus");
+    await bookInput.fill("定位词");
+    await bookInput.press("Enter");
+    await reader.getByText("1 matching passage.", { exact: true }).waitFor();
+  },
+);
+
 test("VS Code desktop opens the installed custom editor, renders, persists, and measures transitions",
   { skip: !desktop, timeout: 120_000 }, async (t) => {
     const isolate = await profile(t);
@@ -284,7 +321,8 @@ test("VS Code desktop opens the installed custom editor, renders, persists, and 
     const reopened = reopenedReader.frameLocator("#chapter");
     const restartAnchor = await reopened.locator("#para-29").evaluate((node) => node.getBoundingClientRect().top);
     assert.ok(Math.abs(restartAnchor - scrollAnchor) < 70, JSON.stringify({ scrollAnchor, restartAnchor }));
-    await reopenedReader.getByRole("button", { name: "Bookmarks", exact: true }).click();
+    const reopenBookmarks = reopenedReader.getByRole("button", { name: "Bookmarks", exact: true });
+    if (await reopenBookmarks.getAttribute("aria-expanded") !== "true") await reopenBookmarks.click();
     const marks = reopenedReader.locator("#bookmarks-list");
     await marks.getByRole("button", { name: /Chapter 1.*段落 18/ }).click();
     assert.ok(Math.abs(await reopened.locator("#para-18").evaluate((node) => node.getBoundingClientRect().top)) < 65);

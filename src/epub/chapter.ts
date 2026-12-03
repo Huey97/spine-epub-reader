@@ -1,8 +1,8 @@
-import { defaultTreeAdapter, html as htmlSyntax, parse, serialize, type DefaultTreeAdapterTypes as Html } from "parse5";
+import { defaultTreeAdapter, html as htmlSyntax, serialize, type DefaultTreeAdapterTypes as Html } from "parse5";
 import { BookError, type Chapter, type SearchHit, type Section, type Target } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
 import { ChapterAssets } from "./assets";
-import { htmlAttribute, htmlElements, type Publication } from "./package";
+import { htmlAttribute, htmlElements, parseContent, type Publication } from "./package";
 import { externalReference, resolveReference } from "./paths";
 import { ChapterStyles } from "./styles";
 
@@ -16,7 +16,7 @@ const reflowTags = words(`
   source span strong sub summary sup table tbody td th thead tfoot time tr u ul var wbr
 `);
 const svgTags = words(`
-  svg g path circle ellipse rect line polyline polygon text tspan textpath title desc
+  svg a g path circle ellipse rect line polyline polygon text tspan textpath title desc
   defs symbol use image lineargradient radialgradient stop pattern mask clippath marker
 `);
 const mathTags = words(`
@@ -60,7 +60,7 @@ function words(value: string): Set<string> {
 }
 
 export function normalizeText(value: string): string {
-  return value.replace(/\s+/gu, " ").trim().normalize("NFC");
+  return value.replace(/\u00ad/g, "").replace(/\s+/gu, " ").trim().normalize("NFC");
 }
 
 export function searchExpression(query: string): RegExp {
@@ -95,11 +95,16 @@ interface ParsedChapter {
   head: Html.Element;
   nodes: { node: Html.Element; base: string }[];
   sheets: { base: string; href?: string; source?: string; media: string }[];
-  passages: { block: number; text: string }[];
+  passages: SearchPassage[];
 }
 
-function parseChapter(source: string, path: string, search = false): ParsedChapter {
-  const root = parse(source, { scriptingEnabled: false });
+export interface SearchPassage {
+  block: number;
+  text: string;
+}
+
+function parseChapter(source: string, path: string, xhtml: boolean, search = false): ParsedChapter {
+  const root = parseContent(source, xhtml, false);
   const html = htmlElements(root).find((node) => node.tagName === "html")!;
   const head = htmlElements(html).find((node) => node.tagName === "head")!;
   const body = htmlElements(html).find((node) => node.tagName === "body")!;
@@ -141,7 +146,7 @@ function parseChapter(source: string, path: string, search = false): ParsedChapt
     }
   }
 
-  function filter(parent: Html.Element, base: string, depth: number, block: number): Html.ChildNode[] {
+  function filter(parent: Html.Element, base: string, depth: number, block: number, searchable = true): Html.ChildNode[] {
     if (depth >= maxDepth) return [];
     const kept: Html.ChildNode[] = [];
     for (const node of parent.childNodes) {
@@ -157,26 +162,29 @@ function parseChapter(source: string, path: string, search = false): ParsedChapt
         } else {
           kept.push(node);
         }
-        appendText(block, node.value);
+        if (searchable) appendText(block, node.value);
       } else if ("tagName" in node) {
         const tag = node.tagName.toLowerCase();
         const itemBase = baseFor(base, node);
-        if (suppressed.has(tag)) {
+        const isSvg = node.namespaceURI === svgNamespace;
+        const description = isSvg && (tag === "title" || tag === "desc");
+        if (suppressed.has(tag) && !description) {
           stylesheet(node, itemBase);
           continue;
         }
         const note = hasSemantic(node, "epub:type", noteTypes) || hasSemantic(node, "role", noteRoles);
         const hidden = node.attrs.some((attr) => attr.name === "hidden");
         if (hidden && !note) continue;
-        const attributes = node.namespaceURI === svgNamespace ? svgAttributes : node.namespaceURI === mathNamespace ? mathAttributes : htmlAttributes;
-        const tags = node.namespaceURI === svgNamespace ? svgTags : node.namespaceURI === mathNamespace ? mathTags : reflowTags;
+        const attributes = isSvg ? svgAttributes : node.namespaceURI === mathNamespace ? mathAttributes : htmlAttributes;
+        const tags = isSvg ? svgTags : node.namespaceURI === mathNamespace ? mathTags : reflowTags;
         if (!tags.has(tag)) {
-          kept.push(...filter(node, itemBase, depth + 1, block));
+          kept.push(...filter(node, itemBase, depth + 1, block, searchable));
           continue;
         }
 
         const oldStyle = htmlAttribute(node, "style");
-        const href = node.attrs.find((attr) => attr.name === "href")?.value;
+        const href = node.attrs.find((attr) => qualified(attr) === "href")?.value ??
+          (isSvg ? node.attrs.find((attr) => qualified(attr) === "xlink:href")?.value : undefined);
         const src = htmlAttribute(node, "src");
         const srcset = htmlAttribute(node, "srcset");
         const media = htmlAttribute(node, "media");
@@ -184,8 +192,9 @@ function parseChapter(source: string, path: string, search = false): ParsedChapt
         node.attrs = node.attrs.filter((attr) => {
           const name = qualified(attr).toLowerCase();
           if (sharedAttributes.has(name) || name.startsWith("aria-")) return true;
+          if (isSvg && tag === "a" && name === "xlink:title") return true;
           if (!attributes.has(name) || attr.value.length > 20_000) return false;
-          return node.namespaceURI !== svgNamespace || !/url\s*\(/i.test(attr.value) || /^url\(\s*#[^()]*\s*\)$/i.test(attr.value);
+          return !isSvg || !/url\s*\(/i.test(attr.value) || /^url\(\s*#[^()]*\s*\)$/i.test(attr.value);
         });
         if (note) {
           node.attrs.push({ name: "data-spine-note", value: "" });
@@ -211,12 +220,12 @@ function parseChapter(source: string, path: string, search = false): ParsedChapt
         if (marker !== block) {
           closePassage();
           node.attrs.push({ name: "data-spine-block", value: String(marker) });
-        } else if (textBoundaries.has(tag)) appendText(block, " ");
+        } else if (searchable && textBoundaries.has(tag)) appendText(block, " ");
         nodes.push({ node, base: itemBase });
-        node.childNodes = filter(node, itemBase, depth + 1, marker);
+        node.childNodes = filter(node, itemBase, depth + 1, marker, searchable && !description);
         for (const child of node.childNodes) child.parentNode = node;
         if (marker !== block) closePassage();
-        else if (textBoundaries.has(tag)) appendText(block, " ");
+        else if (searchable && textBoundaries.has(tag)) appendText(block, " ");
         kept.push(node);
       }
     }
@@ -229,19 +238,23 @@ function parseChapter(source: string, path: string, search = false): ParsedChapt
   return { html, head, body, nodes, sheets, passages };
 }
 
-export function chapterHits(source: string, path: string, query: RegExp, limit: number): SearchHit[] {
-  const { passages } = parseChapter(source, path, true);
+export function searchPassages(source: string, path: string, xhtml: boolean): SearchPassage[] {
+  const { passages } = parseChapter(source, path, xhtml, true);
+  for (const passage of passages) passage.text = normalizeText(passage.text);
+  return passages.filter((passage) => passage.text.length > 0);
+}
+
+export function chapterHits(passages: readonly SearchPassage[], path: string, query: RegExp, limit: number): SearchHit[] {
   const hits: SearchHit[] = [];
   const matched = new Set<number>();
-  for (const { block, text: raw } of passages) {
+  for (const { block, text } of passages) {
     if (matched.has(block)) continue;
-    const text = normalizeText(raw);
     const match = query.exec(text);
     if (!match) continue;
     const start = Math.max(0, match.index - 48);
     const end = Math.min(text.length, match.index + match[0].length + 78);
     const excerpt = (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
-    hits.push({ path, block, excerpt });
+    hits.push({ path, block, excerpt, matchStart: match.index - start + Number(start > 0), matchLength: match[0].length });
     matched.add(block);
     if (hits.length >= limit) break;
   }
@@ -310,7 +323,7 @@ function setLink(node: Html.Element, target: Target | undefined, external: strin
 
 export async function renderChapter(archive: Archive, book: Publication, section: Section,
   sections: ReadonlyMap<string, Section>): Promise<Chapter> {
-  const chapter = parseChapter(decodeText(await archive.read(section.path, maxChapterText)), section.path);
+  const chapter = parseChapter(decodeText(await archive.read(section.path, maxChapterText)), section.path, book.xhtml.has(section.path));
   const assets = new ChapterAssets(archive, book);
   const css = new ChapterStyles(archive, assets);
   const styles: string[] = [];

@@ -1,7 +1,7 @@
 import { setImmediate as yieldThread } from "node:timers/promises";
 import { BookError, type BookInfo, type Chapter, type SearchHit } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
-import { chapterHits, maxChapterText, normalizeText, renderChapter, searchExpression } from "./chapter";
+import { chapterHits, maxChapterText, normalizeText, renderChapter, searchExpression, searchPassages, type SearchPassage } from "./chapter";
 import { readPackage, type Publication } from "./package";
 
 export { BookError } from "../model";
@@ -11,12 +11,16 @@ export { maxFileSize } from "./archive";
 const maxSearchResults = 100;
 const maxCacheEntries = 4;
 const maxCacheBytes = 36 * MiB;
+const maxSearchCacheBytes = 4 * MiB;
+const maxSearchCacheEntries = 512;
 
 export class Epub {
   readonly info: BookInfo;
   private readonly sections: Map<string, BookInfo["sections"][number]>;
   private readonly chapters = new Map<string, { chapter: Chapter; weight: number }>();
   private readonly inFlight = new Map<string, Promise<Chapter>>();
+  private readonly searchCache = new Map<string, SearchPassage[]>();
+  private searchCacheBytes = 0;
   private cacheBytes = 0;
   private closed = false;
 
@@ -82,10 +86,21 @@ export class Epub {
     for (const { path } of this.info.sections) {
       if (signal?.aborted || this.closed) break;
       try {
-        const source = decodeText(await this.archive.read(path, maxChapterText));
-        if (signal?.aborted || this.closed) break;
-        for (const hit of chapterHits(source, path, matcher, maxSearchResults + 1 - hits.length)) hits.push(hit);
+        let passages = this.searchCache.get(path);
+        if (!passages) {
+          const bytes = await this.archive.read(path, maxChapterText, signal);
+          if (signal?.aborted || this.closed) break;
+          passages = searchPassages(decodeText(bytes), path, this.publication.xhtml.has(path));
+          const weight = passages.reduce((sum, passage) => sum + passage.text.length * 2 + 64, 0);
+          if (this.searchCache.size < maxSearchCacheEntries && this.searchCacheBytes + weight <= maxSearchCacheBytes &&
+              !this.searchCache.has(path)) {
+            this.searchCache.set(path, passages);
+            this.searchCacheBytes += weight;
+          }
+        }
+        for (const hit of chapterHits(passages, path, matcher, maxSearchResults + 1 - hits.length)) hits.push(hit);
       } catch {
+        if (signal?.aborted || this.closed) break;
         skipped++;
       }
       if (hits.length > maxSearchResults) return { hits: hits.slice(0, maxSearchResults), truncated: true, skipped };
@@ -99,6 +114,8 @@ export class Epub {
     this.archive.close();
     this.chapters.clear();
     this.inFlight.clear();
+    this.searchCache.clear();
     this.cacheBytes = 0;
+    this.searchCacheBytes = 0;
   }
 }

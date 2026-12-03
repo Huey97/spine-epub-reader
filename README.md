@@ -45,7 +45,7 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 
 ## Reading
 
-- **Find your way through the book.** Use the nested contents and whole-book search. The back button returns to your reading position after following a link or choosing a result.
+- **Find your way through the book.** Filter long contents lists, search passages across the book, or jump to a publisher-supplied page label. The back button returns to your reading position after a jump.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book and resume at the last paragraph across sessions.
 - **Read code and figures comfortably.** Scroll wide code blocks and tables, select text, and view embedded images, fonts, SVG, and MathML. Adjust the theme, font, size, and spacing, or retain the book’s styles.
 

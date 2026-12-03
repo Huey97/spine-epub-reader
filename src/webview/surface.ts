@@ -1,8 +1,13 @@
 import type { Chapter, Position, Preferences, Target } from "../model";
 import { translate, type Language } from "./strings";
 
-const serif = 'Charter, "Source Serif 4", Georgia, "Noto Serif CJK SC", "Songti SC", "SimSun", serif';
-const sans = 'system-ui, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+const serif = 'Charter, "Bitstream Charter", "Source Serif 4", Georgia, var(--spine-cjk-serif, serif)';
+const sans = 'system-ui, var(--spine-cjk-sans, sans-serif)';
+const monospace = '"Cascadia Code", "SFMono-Regular", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+const prose = ':is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, figcaption, span, [lang]))' +
+  ':not(:where(pre, code, kbd, samp, pre *, code *, kbd *, samp *, svg, svg *, math, math *))';
+const htmlNamespace = "http://www.w3.org/1999/xhtml";
+const adjustedOpacity = "data-spine-adjusted-opacity";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
 const contentStyles = `
 :root {
@@ -13,6 +18,30 @@ const contentStyles = `
   overflow-wrap: anywhere;
 }
 html, body { margin: 0; }
+:where([lang], [xml\\:lang]) {
+  --spine-cjk-serif: initial;
+  --spine-cjk-sans: initial;
+}
+:where(:lang(zh)) {
+  --spine-cjk-serif: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+  --spine-cjk-sans: "Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+:where(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO)) {
+  --spine-cjk-serif: "Noto Serif CJK TC", "Source Han Serif TC", "Songti TC", PMingLiU, serif;
+  --spine-cjk-sans: "Noto Sans CJK TC", "Source Han Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+}
+:where(:lang(zh-HK), :lang(zh-MO), :lang(zh-Hant-HK), :lang(zh-Hant-MO)) {
+  --spine-cjk-serif: "Noto Serif CJK HK", "Source Han Serif HC", "Songti TC", PMingLiU, serif;
+  --spine-cjk-sans: "Noto Sans CJK HK", "Source Han Sans HC", "PingFang HK", "Microsoft JhengHei", sans-serif;
+}
+:where(:lang(ja)) {
+  --spine-cjk-serif: "Noto Serif CJK JP", "Source Han Serif", "Yu Mincho", "Hiragino Mincho ProN", "MS Mincho", serif;
+  --spine-cjk-sans: "Noto Sans CJK JP", "Source Han Sans", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif;
+}
+:where(:lang(ko)) {
+  --spine-cjk-serif: "Noto Serif CJK KR", "Source Han Serif K", Batang, "AppleMyungjo", serif;
+  --spine-cjk-sans: "Noto Sans CJK KR", "Source Han Sans K", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
 :root:not([data-spine-fixed]) body {
   box-sizing: border-box;
   margin: 0 auto !important;
@@ -33,17 +62,16 @@ html, body { margin: 0; }
 :where(:root:not([data-spine-fixed])) :where(table) { display: block; border-collapse: collapse; }
 :where(:root:not([data-spine-fixed])) :where(th, td) { border: 1px solid var(--spine-rule); padding: .3em .6em; }
 :where(:root:not([data-spine-fixed])) :where(pre) { white-space: pre; border: 1px solid var(--spine-rule); border-radius: 4px; padding: .8em 1em; tab-size: 4; }
-:where(code, kbd, samp, pre) { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace; font-size: .91em; }
-:where(pre code) { font-size: inherit; }
+:where(:root:not([data-spine-fixed])) :where(code, kbd, samp, pre) { font-family: ${monospace}; font-size: .91em; }
+:where(:root:not([data-spine-fixed])) :where(pre code) { font-size: inherit; }
 /* A normal glyph in an italic font also works on systems without Mathematical Alphanumeric Symbols. */
 :where(math mi[data-spine-math-identifier]) { text-transform: none; font-style: italic; }
 :where(blockquote) { border-inline-start: 2px solid var(--spine-rule); margin-inline: 0; padding-inline-start: 1em; }
 :where(hr) { border: 0; border-block-start: 1px solid var(--spine-rule); }
 :where(a[href]) { color: var(--spine-link); text-underline-offset: .16em; }
 :where(a[href]:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
-:root[data-spine-font]:not([data-spine-fixed]) :is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, figcaption, span)) {
-  font-family: var(--spine-font) !important;
-}
+:root[data-spine-font="serif"]:not([data-spine-fixed]) ${prose} { font-family: ${serif} !important; }
+:root[data-spine-font="sans"]:not([data-spine-fixed]) ${prose} { font-family: ${sans} !important; }
 :root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
   line-height: var(--spine-leading) !important;
 }
@@ -119,6 +147,7 @@ export class Surface {
   private chapter?: Chapter;
   private prefs?: Preferences;
   private highlighted?: HTMLElement;
+  private jumpAnchor?: { fragment: string; top: number };
   private layoutVersion = 0;
 
   private constructor(private readonly frame: HTMLIFrameElement, private readonly language: Language, calls: Callbacks) {
@@ -224,7 +253,7 @@ export class Surface {
     this.frame.hidden = false;
     this.apply(prefs);
     this.jump(destination);
-    if (destination.fragment || destination.position?.block || destination.hit !== undefined) {
+    if (destination.fragment || destination.position?.block !== undefined || destination.hit !== undefined) {
       const initial = this.scrollTop;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
       const images = Array.from(this.doc.images, (image) => image.decode().catch(() => undefined));
@@ -273,9 +302,11 @@ export class Surface {
     const root = this.doc.documentElement;
     const outer = getComputedStyle(document.body);
     const fixed = this.chapter.viewport;
-    const dark = prefs.theme === "dark" || (prefs.theme === "auto" &&
-      (document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast")));
-    const contrast = dark || (prefs.theme === "auto" && document.body.classList.contains("vscode-high-contrast-light"));
+    const hostTheme = document.body.classList;
+    const highContrastDark = hostTheme.contains("vscode-high-contrast");
+    const highContrast = prefs.theme === "auto" && (highContrastDark || hostTheme.contains("vscode-high-contrast-light"));
+    const dark = prefs.theme === "dark" || (prefs.theme === "auto" && (hostTheme.contains("vscode-dark") || highContrastDark));
+    const contrast = dark || highContrast;
     const useBookStyles = Boolean(fixed || prefs.publisherStyles);
     root.removeAttribute("style");
     this.doc.body.removeAttribute("style");
@@ -284,22 +315,28 @@ export class Surface {
     this.sheets.textContent = useBookStyles ? this.styleUrls(this.chapter.styles) : "";
     root.toggleAttribute("data-spine-fixed", Boolean(fixed));
     root.toggleAttribute("data-spine-contrast", contrast);
-    root.toggleAttribute("data-spine-font", prefs.font !== "book");
+    if (prefs.font === "book") root.removeAttribute("data-spine-font");
+    else root.setAttribute("data-spine-font", prefs.font);
     root.toggleAttribute("data-spine-spacing", prefs.spacing !== 1.7);
 
-    for (const element of [root, this.doc.body, ...this.doc.querySelectorAll<HTMLElement>("[data-spine-style], [data-spine-revealed]")]) {
+    for (const element of [root, this.doc.body, ...this.doc.querySelectorAll<HTMLElement>(`[data-spine-style], [data-spine-revealed], [${adjustedOpacity}]`)]) {
       const style = element.getAttribute("data-spine-style");
       if (style !== null) {
         if (useBookStyles) element.setAttribute("style", this.styleUrls(style));
         else element.removeAttribute("style");
+      } else if (element !== root && element !== this.doc.body && element.hasAttribute(adjustedOpacity)) {
+        element.removeAttribute("style");
       }
-      if (contrast && !fixed && (element.namespaceURI === "http://www.w3.org/1999/xhtml")) {
+      element.removeAttribute(adjustedOpacity);
+      if (contrast && !fixed && element.namespaceURI === htmlNamespace) {
         element.style.removeProperty("color");
         element.style.removeProperty("background-color");
         if (element.style.background && !element.style.backgroundImage) element.style.removeProperty("background");
       }
-      if (!fixed && prefs.font !== "book") element.style.removeProperty("font-family");
-      if (!fixed && prefs.spacing !== 1.7) element.style.removeProperty("line-height");
+      if (!fixed && element.namespaceURI === htmlNamespace) {
+        if (prefs.font !== "book") element.style.removeProperty("font-family");
+        if (prefs.spacing !== 1.7) element.style.removeProperty("line-height");
+      }
       if (element.hasAttribute("data-spine-revealed")) element.style.setProperty("display", "block", "important");
     }
 
@@ -309,9 +346,39 @@ export class Surface {
       root.style.setProperty("--spine-" + name, outer.getPropertyValue(value).trim());
     }
     root.style.setProperty("--spine-scheme", dark ? "dark" : "light");
-    root.style.setProperty("--spine-font", prefs.font === "sans" ? sans : serif);
     root.style.setProperty("--spine-leading", String(prefs.spacing));
+    if (highContrast && prefs.publisherStyles && !fixed) this.restoreTextOpacity();
     this.resize();
+  }
+
+  private restoreTextOpacity(): void {
+    const visited = new Set<Element>();
+    const dimmed = new Map<HTMLElement, number>();
+    const text = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      if (!node.nodeValue?.trim() || node.parentElement?.namespaceURI !== htmlNamespace) continue;
+      for (let element: HTMLElement | null = node.parentElement; element && !visited.has(element); element = element.parentElement) {
+        visited.add(element);
+        const opacity = Number(this.win.getComputedStyle(element).opacity);
+        if (opacity > 0 && opacity < 1) dimmed.set(element, opacity);
+      }
+    }
+    if (!dimmed.size) return;
+
+    // Opacity composites the whole wrapper. Keep its attenuation on artwork in mixed text and image blocks.
+    const overrides = new Map<HTMLElement | SVGElement | MathMLElement, number>();
+    for (const element of dimmed.keys()) overrides.set(element, 1);
+    for (const element of this.doc.querySelectorAll<HTMLElement | SVGElement | MathMLElement>(
+      ":is(picture, img, svg, math):not(:is(picture, svg, math) *)",
+    )) {
+      let opacity = 1;
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) opacity *= dimmed.get(parent) ?? 1;
+      if (opacity < 1) overrides.set(element, opacity * Number(this.win.getComputedStyle(element).opacity));
+    }
+    for (const [element, opacity] of overrides) {
+      element.style.setProperty("opacity", String(opacity), "important");
+      element.setAttribute(adjustedOpacity, "");
+    }
   }
 
   private refreshMarkers(): void {
@@ -339,6 +406,7 @@ export class Surface {
   }
 
   jump(destination: Destination): void {
+    this.jumpAnchor = undefined;
     this.highlighted?.removeAttribute("data-spine-highlight");
     this.highlighted = undefined;
     if (destination.hit !== undefined) {
@@ -355,9 +423,34 @@ export class Surface {
       if (target) {
         this.reveal(target);
         target.scrollIntoView({ block: "start" });
+        if (target.getClientRects().length) this.jumpAnchor = { fragment: destination.fragment, top: this.scrollTop };
       } else this.win.scrollTo(0, 0);
     } else if (destination.position) this.restore(destination.position);
     else this.win.scrollTo(0, 0);
+  }
+
+  currentSection(fragments: (string | undefined)[]): number {
+    const scrollTop = this.scrollTop;
+    if (this.jumpAnchor && Math.abs(scrollTop - this.jumpAnchor.top) > 1) this.jumpAnchor = undefined;
+    if (this.jumpAnchor) {
+      const explicit = fragments.indexOf(this.jumpAnchor.fragment);
+      if (explicit !== -1) return explicit;
+    }
+    const bottom = scrollTop > 0 && this.maxScroll - scrollTop <= 1;
+    const boundary = bottom ? this.doc.documentElement.clientHeight : 12;
+    let closest = fragments.indexOf(undefined);
+    let closestTop = -Infinity;
+    for (const [index, fragment] of fragments.entries()) {
+      if (!fragment) continue;
+      const anchor = this.doc.getElementById(fragment);
+      if (!anchor?.getClientRects().length) continue;
+      const top = anchor.getBoundingClientRect().top;
+      if (top <= boundary && top > closestTop) {
+        closest = index;
+        closestTop = top;
+      }
+    }
+    return Math.max(0, closest);
   }
 
   private reveal(target: HTMLElement): void {
@@ -428,8 +521,17 @@ export class Surface {
     return !!selection && !selection.isCollapsed;
   }
 
-  focus(): void {
-    this.frame.focus();
+  focus(destination: Destination): void {
+    this.frame.focus({ preventScroll: true });
     this.win.focus();
+    const block = destination.hit ?? destination.position?.block;
+    const target = block !== undefined ? this.blocks.get(block) :
+      destination.fragment ? this.doc.getElementById(destination.fragment) : undefined;
+    if (!target?.getClientRects().length) return;
+    target.focus({ preventScroll: true });
+    if (this.doc.activeElement !== target && !target.hasAttribute("tabindex")) {
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+    }
   }
 }

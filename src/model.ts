@@ -30,6 +30,11 @@ export interface TocEntry {
   children: TocEntry[];
 }
 
+export interface PageEntry {
+  label: string;
+  target: Target;
+}
+
 export interface BookInfo {
   title: string;
   authors: string[];
@@ -37,6 +42,7 @@ export interface BookInfo {
   rtl: boolean;
   toc: TocEntry[];
   sections: Section[];
+  pages?: PageEntry[];
 }
 
 export interface Chapter {
@@ -54,6 +60,8 @@ export interface SearchHit {
   path: string;
   block: number;
   excerpt: string;
+  matchStart: number;
+  matchLength: number;
 }
 
 export interface Preferences {
@@ -127,6 +135,7 @@ export type FromReader =
   | { type: "preferences"; value: Preferences }
   | { type: "search"; query: string; id: number }
   | { type: "cancelSearch" }
+  | { type: "workspaceSearch" }
   | { type: "external"; url: string };
 
 export type ToReader =

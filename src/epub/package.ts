@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { DOMParser, type Element } from "@xmldom/xmldom";
-import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
-import { BookError, type BookInfo, type Section, type TocEntry } from "../model";
+import { DOMParser, XMLSerializer, type Element } from "@xmldom/xmldom";
+import { ErrorCodes, html as htmlSyntax, parse, type DefaultTreeAdapterTypes as Html } from "parse5";
+import { BookError, type BookInfo, type PageEntry, type Section, type Target, type TocEntry } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
 import { resolveReference } from "./paths";
 
@@ -12,8 +12,10 @@ const dcNamespace = "http://purl.org/dc/elements/1.1/";
 const contentTypes = new Set(["application/xhtml+xml", "text/html", "image/svg+xml"]);
 export const fontMime = new Set([
   "font/woff", "font/woff2", "font/ttf", "font/otf", "application/font-woff",
-  "application/vnd.ms-opentype", "application/x-font-ttf", "application/x-font-opentype",
+  "application/font-sfnt", "application/vnd.ms-opentype", "application/x-font-ttf", "application/x-font-opentype",
 ]);
+const embeddedLabelTags = new Set(["audio", "canvas", "embed", "iframe", "img", "math", "object", "picture", "svg", "video"]);
+const possibleXmlShorthand = /<(?!(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)[\s/>])[a-z][^<]*\/>/i;
 const imageMime = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "image/avif", "image/bmp"]);
 const mediaFromExtension: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
@@ -33,7 +35,7 @@ export interface Publication {
   images: Map<string, string>;
   fonts: Map<string, string>;
   encoding: Map<string, { key: Buffer; length: number }>;
-  svg: Set<string>;
+  xhtml: Set<string>;
 }
 
 export function htmlAttribute(element: Html.Element | undefined, name: string): string {
@@ -42,6 +44,31 @@ export function htmlAttribute(element: Html.Element | undefined, name: string): 
 
 export function htmlElements(node: Html.ParentNode): Html.Element[] {
   return node.childNodes.filter((child): child is Html.Element => "tagName" in child);
+}
+
+export function parseContent(source: string, xhtml: boolean, scriptingEnabled: boolean): Html.Document {
+  const options = { scriptingEnabled };
+  if (!xhtml || !source.includes("/>") || !possibleXmlShorthand.test(source)) return parse(source, options);
+
+  let shorthand = false;
+  const original = parse(source, {
+    ...options,
+    onParseError: ({ code }) => { if (code === ErrorCodes.nonVoidHtmlElementStartTagWithTrailingSolidus) shorthand = true; },
+  });
+  if (!shorthand) return original;
+
+  try {
+    const xml = new DOMParser({
+      onError: (level, message) => { if (level !== "warning") throw new Error(message); },
+    }).parseFromString(source, "application/xhtml+xml");
+    if (xml.documentElement?.localName === "html" && xml.documentElement.namespaceURI === htmlSyntax.NS.HTML) {
+      // The XML serializer expands empty XHTML elements with a required HTML end tag.
+      return parse(new XMLSerializer().serializeToString(xml), options);
+    }
+  } catch {
+    // Keep the HTML tree when declared XHTML is malformed.
+  }
+  return original;
 }
 
 function child(node: Element, name: string): Element | undefined {
@@ -75,16 +102,18 @@ async function readXml(archive: Archive, path: string): Promise<Element> {
   return xml.documentElement;
 }
 
-function tocForNavigation(source: string, base: string, paths: Set<string>): TocEntry[] {
-  const root = parse(source);
+function navigationEntries(source: string, base: string, paths: Set<string>, xhtml: boolean): { toc: TocEntry[]; pages: PageEntry[] } {
+  const root = parseContent(source, xhtml, true);
   let remaining = maxTocEntries;
-  function walk(element: Html.ParentNode): Html.Element | undefined {
-    const pending = [element];
+  function findList(type: string, role: string): Html.Element | undefined {
+    const pending: Html.ParentNode[] = [root];
     while (pending.length) {
       const node = pending.pop()!;
       if ("tagName" in node && node.tagName === "nav" &&
-          (htmlAttribute(node, "epub:type").split(/\s+/).includes("toc") ||
-           htmlAttribute(node, "role").split(/\s+/).includes("doc-toc"))) return node;
+          (htmlAttribute(node, "epub:type").split(/\s+/).includes(type) ||
+           htmlAttribute(node, "role").split(/\s+/).includes(role))) {
+        return htmlElements(node).find((child) => child.tagName === "ol" || child.tagName === "ul");
+      }
       const descendants = htmlElements(node);
       for (let i = descendants.length - 1; i >= 0; i--) pending.push(descendants[i]!);
     }
@@ -95,12 +124,28 @@ function tocForNavigation(source: string, base: string, paths: Set<string>): Toc
     while (pending.length && text.length < 512) {
       const node = pending.pop()!;
       if ("value" in node) text += node.value;
-      else if ("tagName" in node && node.tagName === "img") text += htmlAttribute(node, "alt");
-      else if ("childNodes" in node) {
-        for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]!);
+      else if ("tagName" in node) {
+        const svg = node.namespaceURI === htmlSyntax.NS.SVG;
+        if (svg && node.tagName === "desc") continue;
+        const alternative = embeddedLabelTags.has(node.tagName) &&
+          ["alt", "title", "aria-label"].map((name) => htmlAttribute(node, name)).find((label) => label.trim());
+        if (alternative) {
+          text += alternative;
+          continue;
+        }
+        const title = svg && node.tagName === "svg" ? htmlElements(node)
+          .find((child) => child.namespaceURI === htmlSyntax.NS.SVG && child.tagName === "title" &&
+            child.childNodes.some((part) => "value" in part ? part.value.trim() : "tagName" in part)) : undefined;
+        if (title) pending.push(title);
+        else for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]!);
       }
     }
-    return value({ textContent: text });
+    return value({ textContent: text }) || value({ textContent: htmlAttribute(element, "aria-label").trim() || htmlAttribute(element, "title") });
+  }
+  function destination(link: Html.Element | undefined): Target | undefined {
+    const href = htmlAttribute(link, "href");
+    const target = href ? resolveReference(base, href) : undefined;
+    return target && paths.has(target.path) ? target : undefined;
   }
   function list(element: Html.Element, depth: number): TocEntry[] {
     if (depth > 24) return [];
@@ -111,9 +156,7 @@ function tocForNavigation(source: string, base: string, paths: Set<string>): Toc
       const descendants = htmlElements(item);
       const title = descendants.find((entry) => entry.tagName === "a" || entry.tagName === "span");
       const sublist = descendants.find((entry) => entry.tagName === "ol" || entry.tagName === "ul");
-      const href = htmlAttribute(title, "href");
-      const candidate = href ? resolveReference(base, href) : undefined;
-      const target = candidate && paths.has(candidate.path) ? candidate : undefined;
+      const target = destination(title);
       const nested = sublist ? list(sublist, depth + 1) : [];
       const name = (title && label(title)) || (target && sectionLabel(target.path));
       if (name) rows.push({ label: name, target, children: nested });
@@ -121,9 +164,17 @@ function tocForNavigation(source: string, base: string, paths: Set<string>): Toc
     }
     return rows;
   }
-  const nav = walk(root);
-  const ordered = nav && htmlElements(nav).find((node) => node.tagName === "ol" || node.tagName === "ul");
-  return ordered ? list(ordered, 0) : [];
+  const contents = findList("toc", "doc-toc");
+  const pageList = findList("page-list", "doc-pagelist");
+  const pages: PageEntry[] = [];
+  for (const item of pageList ? htmlElements(pageList).slice(0, maxTocEntries) : []) {
+    if (item.tagName !== "li") continue;
+    const link = htmlElements(item).find((node) => node.tagName === "a");
+    const target = destination(link);
+    const name = link && label(link);
+    if (target && name) pages.push({ label: name, target });
+  }
+  return { toc: contents ? list(contents, 0) : [], pages };
 }
 
 function tocForNcx(root: Element, base: string, paths: Set<string>): TocEntry[] {
@@ -145,6 +196,20 @@ function tocForNcx(root: Element, base: string, paths: Set<string>): TocEntry[] 
   }
   const map = child(root, "navMap");
   return map ? list(map, 0) : [];
+}
+
+function pagesForNcx(root: Element, base: string, paths: Set<string>): PageEntry[] {
+  const pageList = child(root, "pageList");
+  const pages: PageEntry[] = [];
+  for (const item of pageList ? children(pageList, "pageTarget").slice(0, maxTocEntries) : []) {
+    const src = child(item, "content")?.getAttribute("src");
+    const target = src ? resolveReference(base, src) : undefined;
+    if (!target || !paths.has(target.path)) continue;
+    const name = children(item, "navLabel").map((node) => value(child(node, "text"))).find(Boolean) ||
+      value({ textContent: item.getAttribute("value") });
+    if (name) pages.push({ label: name, target });
+  }
+  return pages;
 }
 
 async function fontEncoding(archive: Archive, fonts: Map<string, string>, identifier: string): Promise<Publication["encoding"]> {
@@ -203,7 +268,7 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
   const items = new Map<string, Item>();
   const images = new Map<string, string>();
   const fonts = new Map<string, string>();
-  const svg = new Set<string>();
+  const xhtml = new Set<string>();
   let navigation: string | undefined;
   let ncx: string | undefined;
 
@@ -216,7 +281,7 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
     if (!path) continue;
     if (properties.has("nav")) navigation ??= path;
     if (type === "application/x-dtbncx+xml") ncx ??= path;
-    if (type === "image/svg+xml") svg.add(path);
+    if (type === "application/xhtml+xml") xhtml.add(path);
     const extensionMime = mediaFromExtension[path.split(".").at(-1)?.toLowerCase() ?? ""];
     if (imageMime.has(type)) images.set(path, type);
     else if (fontMime.has(type)) fonts.set(path, type);
@@ -261,19 +326,23 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
   }
 
   let toc: TocEntry[] = [];
+  let pages: PageEntry[] = [];
   if (navigation) {
     try {
-      toc = tocForNavigation(decodeText(await archive.read(navigation, packageLimit)), navigation, paths);
+      ({ toc, pages } = navigationEntries(decodeText(await archive.read(navigation, packageLimit)), navigation, paths, xhtml.has(navigation)));
     } catch {
       // Books with unusable navigation can still be read in spine order.
     }
   }
   const referencedNcx = items.get(spine.getAttribute("toc") ?? "")?.path;
   for (const path of new Set([referencedNcx, ncx])) {
-    if (hasTocLinks(toc)) break;
+    const needsToc = !hasTocLinks(toc);
+    if (!needsToc && pages.length) break;
     if (!path) continue;
     try {
-      toc = tocForNcx(await readXml(archive, path), path, paths);
+      const root = await readXml(archive, path);
+      if (needsToc) toc = tocForNcx(root, path, paths);
+      if (!pages.length) pages = pagesForNcx(root, path, paths);
     } catch {
       // The spine also provides a fallback for damaged EPUB 2 navigation.
     }
@@ -287,10 +356,13 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
   }
 
   return {
-    info: { title: title || fallbackTitle, authors, language, rtl: spine.getAttribute("page-progression-direction") === "rtl", sections, toc },
+    info: {
+      title: title || fallbackTitle, authors, language, rtl: spine.getAttribute("page-progression-direction") === "rtl", sections, toc,
+      pages: pages.length ? pages : undefined,
+    },
     images,
     fonts,
     encoding: await fontEncoding(archive, fonts, identifier),
-    svg,
+    xhtml,
   };
 }
