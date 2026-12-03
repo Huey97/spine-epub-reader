@@ -134,6 +134,7 @@ html, body { margin: 0; }
 [data-spine-inspect]:hover { border-color: var(--spine-link); }
 [data-spine-inspect]:focus-visible { outline: 2px solid var(--spine-link); outline-offset: 2px; }
 [data-spine-inspect][hidden] { display: none !important; }
+:root[data-spine-fixed] { overflow: auto !important; }
 :root[data-spine-fixed] body {
   position: relative !important;
   box-sizing: border-box;

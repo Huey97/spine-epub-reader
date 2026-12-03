@@ -1532,6 +1532,35 @@ test("Rapid navigation discards stale chapter responses and fits fixed pages", a
   assert.deepEqual(state.errors, []);
 });
 
+test("A zoomed fixed-layout page pans to the far edge with the wheel", async (t) => {
+  const entries = testEntries();
+  entries[paths.fixed] = entries[paths.fixed].replace("</body>",
+    '<p id="page-corner" style="position:absolute;right:12px;bottom:12px">Artwork detail</p></body>');
+  const book = await Epub.open(await fixtureBytes(entries), "fixed-zoom");
+  t.after(() => book.dispose());
+  const { page, text, state } = await browserReader(t, { book, viewport: { width: 470, height: 620 } });
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await page.locator("#next").click();
+  await text.locator("#fixed-heading").waitFor();
+  await page.locator("#appearance-button").click();
+  await page.locator("#size").fill("180");
+  await page.locator("#appearance-button").click();
+
+  const bounds = await page.locator("#chapter").boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.wheel(800, 0);
+  await page.waitForFunction(() => document.querySelector("#chapter").contentWindow.scrollX > 5);
+  await page.mouse.wheel(0, 800);
+  await page.waitForFunction(() => document.querySelector("#chapter").contentWindow.scrollY > 5);
+  assert.ok(await text.locator("#page-corner").evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    const viewport = node.ownerDocument.documentElement;
+    return rect.left >= 0 && rect.top >= 0 && rect.right <= viewport.clientWidth && rect.bottom <= viewport.clientHeight;
+  }));
+  assert.deepEqual(state.errors, []);
+});
+
 test("A failed chapter can be retried from the reading pane", async (t) => {
   const { page, text, state } = await browserReader(t, { chapterFailures: new Set([paths.second]) });
   await page.locator("#next").click();
