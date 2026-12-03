@@ -1,0 +1,106 @@
+name: Verify and publish Spine 0.5.1
+
+on:
+  push:
+    branches:
+      - publish-v0.5.1-asset
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: spine-publish-v0.5.1
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Retrieve the exact VSIX and tagged source
+        run: |
+          repository="https://github.com/${GITHUB_REPOSITORY}.git"
+          git init -q release-payload
+          git -C release-payload fetch --no-tags --depth=1 "$repository" "$GITHUB_SHA"
+          git -C release-payload checkout -q --detach FETCH_HEAD
+          (cd release-payload/payload && sha256sum -c SHA256SUMS)
+          unzip -tq release-payload/payload/spine-epub-reader-0.5.1.vsix
+          git init -q source
+          git -C source fetch --depth=1 "$repository" refs/tags/v0.5.1
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$(cat release-payload/payload/SOURCE_COMMIT)"
+      - name: Install dependencies
+        working-directory: source
+        run: npm ci
+      - name: Test parsing and the extension host
+        working-directory: source
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/spine-core.log"
+      - name: Test the Webview
+        working-directory: source
+        run: |
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          "$PLAYWRIGHT_CHROMIUM_EXECUTABLE" --version
+          npm run test:ui 2>&1 | tee "$RUNNER_TEMP/spine-webview.log" || {
+            grep -Ei 'error|failed|not ok|✖' "$RUNNER_TEMP/spine-webview.log" | tail -12 |
+              while IFS= read -r report; do echo "::error::${report:0:380}"; done
+            exit 1
+          }
+      - name: Test the packaged VSIX in VS Code Desktop
+        working-directory: source
+        run: |
+          runtime="$RUNNER_TEMP/spine-vscode"
+          mkdir -p "$runtime/code"
+          curl -fsSL --retry 3 https://update.code.visualstudio.com/1.106.3/linux-deb-x64/stable -o "$runtime/code.deb"
+          dpkg-deb -x "$runtime/code.deb" "$runtime/code"
+          office="$runtime/office-4.2.3.vsix"
+          for endpoint in \
+            'https://cweijan.gallery.vsassets.io/_apis/public/gallery/publisher/cweijan/extension/vscode-office/4.2.3/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage' \
+            'https://marketplace.visualstudio.com/_apis/public/gallery/publishers/cweijan/vsextensions/vscode-office/4.2.3/vspackage'; do
+            if curl -fsSL --retry 1 --max-time 90 -A 'VSCode 1.106.3' "$endpoint" -o "$office" && unzip -tq "$office"; then
+              export OFFICE_VIEWER_VSIX="$office"
+              break
+            fi
+          done
+          if [[ -z "${OFFICE_VIEWER_VSIX:-}" ]]; then echo "::warning::Office Viewer 4.2.3 could not be downloaded as a valid VSIX"; fi
+          zovo="$runtime/zovo-0.2.7.vsix"
+          if curl --compressed -fsSL --retry 1 --max-time 45 \
+              'https://marketplace.visualstudio.com/_apis/public/gallery/publishers/zovo/vsextensions/zovo-epub-reader/0.2.7/vspackage' \
+              -o "$zovo" && unzip -tq "$zovo"; then
+            export ZOVO_VSIX="$zovo"
+          else
+            echo "::warning::Zovo 0.2.7 could not be downloaded as a valid VSIX"
+          fi
+          export VSCODE_EXECUTABLE="$runtime/code/usr/share/code/code"
+          export SPINE_VSIX="$GITHUB_WORKSPACE/release-payload/payload/spine-epub-reader-0.5.1.vsix"
+          xvfb-run -a -s '-screen 0 1460x940x24' node --test --test-reporter=spec test/integration.test.mjs 2>&1 |
+            tee "$RUNNER_TEMP/spine-desktop.log" || {
+              grep -Ei 'error|failed|not ok|✖' "$RUNNER_TEMP/spine-desktop.log" | tail -14 |
+                while IFS= read -r report; do echo "::error::${report:0:380}"; done
+              exit 1
+            }
+          passed=$(sed -nE 's/^ℹ pass ([0-9]+)$/\1/p' "$RUNNER_TEMP/spine-desktop.log")
+          core=$(sed -nE 's/^ℹ pass ([0-9]+)$/\1/p' "$RUNNER_TEMP/spine-core.log")
+          webview=$(sed -nE 's/^ℹ pass ([0-9]+)$/\1/p' "$RUNNER_TEMP/spine-webview.log")
+          expected=8
+          if [[ -n "${OFFICE_VIEWER_VSIX:-}" ]]; then expected=$((expected + 1)); fi
+          if [[ -n "${ZOVO_VSIX:-}" ]]; then expected=$((expected + 1)); fi
+          test "${passed:-0}" -eq "$expected"
+          test "${core:-0}" -ge 36
+          test "${webview:-0}" -ge 55
+          printf '\nVerified with %s parser and host tests, %s Chromium tests, and %s Linux VS Code desktop tests.\n' "$core" "$webview" "$passed" >> "$GITHUB_WORKSPACE/release-payload/payload/notes.md"
+      - name: Publish the verified VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.5.1 release-payload/payload/spine-epub-reader-0.5.1.vsix \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Spine EPUB Reader 0.5.1" \
+            --notes-file release-payload/payload/notes.md
