@@ -71,6 +71,18 @@ Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Co
 
 在实际中文技术 EPUB 上，VS Code 1.106.3 的深、浅主题分别验证了英文标识符前增加约 1.8 px 间距，搜索高亮和可复制文字保持原样。回归样书使用项目自制内容。
 
+### DAISY 公开样书对照
+
+从 DAISY 下载 Basic Functionality 2.0.0、Visual Adjustments 2.0.0 和 Mathematics 1.1.1，保持原文件内容。三款扩展各在同一台 Linux 主机的独立 VS Code 1.106.3 配置中开启一次。每轮轮换样书顺序，每本打开五次，并在两次打开之间关闭标签页。从 Quick Open 点选样书到真实封面解码计时。下表为毫秒中位数。 [DAISY 样书](https://epubtest.org/test-books)
+
+| 公开样书 | Spine 0.5.1 | Zovo 0.2.7 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: |
+| Basic Functionality | 308 | 293 | 677 |
+| Visual Adjustments | 326 | 285 | 677 |
+| Mathematics | 309 | 297 | 679 |
+
+用仓库中的命令再测一轮，三本书的中位数范围分别为 Spine 304–320 ms、Zovo 277–285 ms、Office Viewer 672–724 ms。此处计的是启动阅读到封面解码的耗时。完整的 DAISY 无障碍评测各有独立判据。 [DAISY 评测方法](https://epubtest.org/participate)
+
 ## 复测命令
 
 0.5.0 的安装回归在真实 VS Code 中切换 Light Modern 与 Dark Modern，检查书页背景随编辑器主题变化时能否保留当前段落。README 的两套演示使用 896 × 640 的窗口，以 2 倍像素密度原生录制。浏览器另测了窄宽窗口、深浅主题和减少动态效果时的图片选择及显示比例。
@@ -89,6 +101,8 @@ node scripts/measure.mjs
 桌面测试需要已解压或已安装的 VS Code 和可用的显示会话。Linux 可使用 Xvfb。用 `VSCODE_EXECUTABLE` 指向实际 VS Code 可执行文件，命令行包装器默认是同目录下的 `bin/code`，也可用 `VSCODE_CLI` 指定。设置 `OFFICE_VIEWER_VSIX` 可加入真实 Office Viewer 对照，`VSCODE_SERVER_CLI` 可使用另一个 VS Code CLI 在临时目录安装对照包。
 
 设置 `ZOVO_VSIX` 可加入 Zovo 的首图解码对照。两个对照均使用同一生成器创建的大图样书。
+
+要复跑 DAISY 对照，将三个公开 EPUB 按原始文件名放在同一目录，然后运行 `DAISY_BENCHMARK_BOOKS=/path/to/books npm run test:integration`。环境中可同时指定 `OFFICE_VIEWER_VSIX` 与 `ZOVO_VSIX` 比较三款扩展。
 
 ```sh
 VSCODE_EXECUTABLE=/path/to/code npm run test:integration

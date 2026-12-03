@@ -648,3 +648,58 @@ test("Zovo renders the first illustration in the benchmark EPUB",
     t.diagnostic(JSON.stringify({ zovo: version, bytes: (await stat(file)).size, firstWithImageMs }));
   },
 );
+
+const daisyDirectory = process.env.DAISY_BENCHMARK_BOOKS;
+const daisyBooks = [
+  ["DAISY Basic.epub", "Fundamental-Accessibility-Tests-Basic-Functionality-v2.0.0.epub"],
+  ["DAISY Visual.epub", "Fundamental-Accessibility-Tests-Visual-Adjustments-v2.0.0.epub"],
+  ["DAISY Mathematics.epub", "Accessibility-Tests-Mathematics-v1.1.1.epub"],
+];
+
+for (const reader of [
+  { name: "Spine", viewType: "spine-epub.reader", available: true },
+  { name: "Office Viewer", viewType: "cweijan.officeViewer", vsix: officePackage, available: Boolean(officePackage) },
+  { name: "Zovo", viewType: "epubReader.book", vsix: zovoPackage, available: Boolean(zovoPackage) },
+]) {
+  test(`${reader.name} benchmarks the DAISY test book covers`,
+    { skip: !desktop || !daisyDirectory || !reader.available, timeout: 120_000 }, async (t) => {
+      const isolate = await profile(t);
+      if (reader.vsix) {
+        await run(cli, [...isolate.args, "--install-extension", resolve(reader.vsix), "--force"], { timeout: 25_000 });
+      }
+      const settings = join(isolate.user, "User", "settings.json");
+      await writeFile(settings, JSON.stringify({
+        ...JSON.parse(await readFile(settings, "utf8")),
+        "workbench.editorAssociations": { "*.epub": reader.viewType },
+      }));
+      await Promise.all(daisyBooks.map(([name, source]) =>
+        copyFile(join(daisyDirectory, source), join(isolate.workspace, name))));
+      const { page } = await launch(isolate);
+      const records = new Map(daisyBooks.map(([name]) => [name, []]));
+      for (let repeat = 0; repeat < 5; repeat++) {
+        for (let offset = 0; offset < daisyBooks.length; offset++) {
+          const [name] = daisyBooks[(offset + repeat) % daisyBooks.length];
+          const start = await fileInQuickOpen(page, name);
+          const cover = await waitFor(async () => {
+            for (const frame of page.frames()) {
+              const image = frame.locator('img[alt^="Cover:"]').first();
+              if (await image.count().catch(() => 0)) return image;
+            }
+          }, `${reader.name} did not display the cover of ${name}`, 10_000);
+          const dimensions = await cover.evaluate(async (image) => {
+            await image.decode();
+            return [image.naturalWidth, image.naturalHeight];
+          });
+          const elapsed = performance.now() - start;
+          assert.ok(dimensions[0] > 300 && dimensions[1] > 300, JSON.stringify(dimensions));
+          records.get(name).push(elapsed);
+          await command(page, "Close Editor");
+          await waitFor(async () => !await page.locator(".tabs-container .tab").count(), "The EPUB editor stayed open");
+        }
+      }
+      for (const [book, readings] of records) {
+        t.diagnostic(JSON.stringify({ reader: reader.name, book, ...summary(readings), samplesMs: readings.map(Math.round) }));
+      }
+    },
+  );
+}

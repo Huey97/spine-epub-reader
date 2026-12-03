@@ -71,6 +71,8 @@ VS Code 1.106.3 on one Linux x64 host, using a **74.3 MiB EPUB with 72 illustrat
 
 In 10 chapter changes, Spine 0.5.1 measured **100 ms median and 134 ms P95** through image decoding. Spine 0.5.0 measured 117 ms and 151 ms. These single-run desktop measurements used separate VS Code profiles on the same host. [Test setup and repeat-run results](docs/testing.md#051-性能对照)
 
+On three small DAISY test books, Zovo was slightly quicker to the first decoded cover. Median times were **285–297 ms** for Zovo, **308–326 ms** for Spine, and **677–679 ms** for Office Viewer across five opens per book. [Public test books and measurements](docs/testing.md#daisy-公开样书对照)
+
 In a separate Node.js benchmark on the same book, the first search batch arrived in **0.2 ms median** and the full scan finished in **12.9 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
 
 ## Reading
