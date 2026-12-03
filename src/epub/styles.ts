@@ -2,6 +2,7 @@ import type { Atrule, CssNode, Url } from "css-tree";
 import generate from "css-tree/generator";
 import parse from "css-tree/parser";
 import walk from "css-tree/walker";
+import { proseGradientProperty } from "../model";
 import { Archive, decodeText } from "./archive";
 import type { ChapterAssets } from "./assets";
 import { resolveReference } from "./paths";
@@ -9,6 +10,7 @@ import { resolveReference } from "./paths";
 const cssLimit = 512 * 1024;
 const allowedAtRules = new Set(["font-face", "media", "supports", "layer"]);
 const ignoredProperties = /^(?:-moz-binding|behavior|animation(?:-.+)?|transition(?:-.+)?)$/i;
+const gradientFunction = /^(?:-webkit-gradient|(?:-webkit-)?(?:repeating-)?(?:linear|radial)-gradient|(?:repeating-)?conic-gradient)$/i;
 
 function importWrappers(conditions: CssNode[]): string[] | undefined {
   const wrappers: string[] = [];
@@ -91,6 +93,20 @@ export class ChapterStyles {
         if (node.type === "Url" && !node.value.startsWith("#") && !/^spine-book-asset:\d+;$/.test(node.value)) urls.push(node);
       });
       for (const url of urls) url.value = await this.assets.url(base, url.value) ?? "";
+      // Keep each gradient in its original layer so artwork and responsive backgrounds still cascade.
+      if (/gradient\(/i.test(source)) {
+        walk(tree, {
+          visit: "Declaration",
+          enter(declaration) {
+            if (!/^background(?:-image)?$/i.test(declaration.property) || declaration.value.type !== "Value") return;
+            declaration.value.children.forEach((layer, item) => {
+              if (layer.type === "Function" && gradientFunction.test(layer.name)) {
+                item.data = { type: "Raw", value: `var(${proseGradientProperty},${generate(layer)})` };
+              }
+            });
+          },
+        });
+      }
       for (const entry of imports) {
         const css = await this.sheet(base, entry.href, parents);
         const value = css && entry.wrappers.reduceRight((rules, wrapper) => wrapper + "{" + rules + "}", css);

@@ -1,4 +1,4 @@
-import { defaults, type Chapter, type Position, type Preferences, type Target } from "../model";
+import { defaults, proseGradientProperty, type Chapter, type Position, type Preferences, type Target } from "../model";
 import type { Illustration } from "./illustrations";
 import { findSearchRanges } from "./search-highlight";
 import { translate, type Language } from "./strings";
@@ -13,7 +13,28 @@ const adjustedOpacity = "data-spine-adjusted-opacity";
 const searchHighlight = "spine-search-match";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
 const rasterMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp)$/;
+const artwork = 'svg, svg *, math, math *, [role="img"], [role="img"] *';
+const contrastStyles = `
+/* Earlier layers take precedence for important declarations, including publisher ID selectors. */
+@layer spine-contrast {
+  :root[data-spine-contrast]:not([data-spine-fixed]) {
+    background-color: var(--spine-paper) !important;
+    &[data-spine-text-background], & [data-spine-text-background] { ${proseGradientProperty}: none !important; }
+  }
+  :root[data-spine-contrast]:not([data-spine-fixed]) :is(body, body :where(:not(${artwork}))) {
+    color: var(--spine-ink) !important;
+    -webkit-text-fill-color: currentColor !important;
+    background-color: transparent !important;
+    border-color: var(--spine-rule) !important;
+  }
+  :root[data-spine-contrast]:not([data-spine-fixed]) body a[href]:not(:where(${artwork})) {
+    &, & :where(:not(${artwork})) { color: var(--spine-link) !important; }
+  }
+  :root[data-spine-contrast]:not([data-spine-fixed]) body :where(mark) { background-color: color-mix(in srgb, var(--spine-link) 23%, var(--spine-paper)) !important; }
+}
+`;
 const contentStyles = `
+@property ${proseGradientProperty} { syntax: "*"; inherits: false; }
 :root {
   color-scheme: var(--spine-scheme, light);
   background-color: var(--spine-paper) !important;
@@ -83,13 +104,6 @@ html, body { margin: 0; }
 :root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
   line-height: var(--spine-leading) !important;
 }
-:root[data-spine-contrast]:not([data-spine-fixed]) :is(body, body :where(:not(svg, svg *, math, math *))) {
-  color: var(--spine-ink) !important;
-  background-color: transparent !important;
-  border-color: var(--spine-rule) !important;
-}
-:root[data-spine-contrast]:not([data-spine-fixed]) body a[href] { color: var(--spine-link) !important; }
-:root[data-spine-contrast]:not([data-spine-fixed]) body :where(mark) { background-color: color-mix(in srgb, var(--spine-link) 23%, var(--spine-paper)) !important; }
 [data-spine-highlight] { outline: 2px solid var(--spine-link); outline-offset: 4px; }
 ::highlight(${searchHighlight}) { background-color: #f6d66f; color: #241c04; }
 @media (forced-colors: active) {
@@ -137,7 +151,7 @@ html, body { margin: 0; }
 
 const frameHtml = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'">
-<style id="book-styles"></style><style>${contentStyles}</style></head><body></body></html>`;
+<style>${contrastStyles}</style><style id="book-styles"></style><style>${contentStyles}</style></head><body></body></html>`;
 
 interface Callbacks {
   scroll?: () => void;
@@ -292,6 +306,19 @@ export class Surface {
       }
     }
     this.doc.body.replaceChildren(template.content);
+    this.doc.documentElement.removeAttribute("data-spine-text-background");
+    this.doc.body.removeAttribute("data-spine-text-background");
+    if (!chapter.viewport && [chapter.styles, chapter.body.style, chapter.html.style, chapter.markup]
+      .some((source) => source?.includes(proseGradientProperty))) {
+      const text = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT);
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        const parent = node.parentElement;
+        if (!node.nodeValue?.trim() || parent?.namespaceURI !== htmlNamespace || parent.closest('[role="img"]')) continue;
+        for (let ancestor: HTMLElement | null = parent; ancestor && !ancestor.hasAttribute("data-spine-text-background"); ancestor = ancestor.parentElement) {
+          ancestor.setAttribute("data-spine-text-background", "");
+        }
+      }
+    }
     this.markers = Array.from(this.doc.querySelectorAll<HTMLElement>("[data-spine-block]"));
     this.blocks = new Map(this.markers.map((element) => [Number(element.dataset.spineBlock), element]));
     this.doc.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
@@ -425,8 +452,9 @@ export class Surface {
         element.removeAttribute("style");
       }
       element.removeAttribute(adjustedOpacity);
-      if (contrast && !fixed && element.namespaceURI === htmlNamespace) {
+      if (contrast && !fixed && element.namespaceURI === htmlNamespace && !element.closest('[role="img"]')) {
         element.style.removeProperty("color");
+        element.style.removeProperty("-webkit-text-fill-color");
         element.style.removeProperty("background-color");
         if (element.style.background && !element.style.backgroundImage) element.style.removeProperty("background");
       }

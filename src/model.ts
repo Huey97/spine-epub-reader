@@ -52,6 +52,8 @@ export interface BookInfo {
   pages?: PageEntry[];
 }
 
+export const proseGradientProperty = "--spine-prose-gradient";
+
 export interface Chapter {
   path: string;
   markup: string;

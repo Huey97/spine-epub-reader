@@ -172,6 +172,78 @@ test("Renders Chinese text, inline math, embedded image and publisher CSS", asyn
   if (process.env.SPINE_UI_CAPTURE) await page.screenshot({ path: process.env.SPINE_UI_CAPTURE });
 });
 
+test("Reading themes restore publisher text fills and remove gradients behind prose", async (t) => {
+  const entries = testEntries({
+    extra: '<section id="paper"><p><span id="ink" style="-webkit-text-fill-color:#171717!important">Recovery</span> ' +
+      '<a id="paper-link" href="#start"><strong>Read again</strong></a></p></section>' +
+      '<figure id="plate" style="background:linear-gradient(red,blue)"><img src="../Art/事务日志.png" alt="Diagram"/></figure>' +
+      '<div id="badge" role="img" aria-label="Stop" style="background:radial-gradient(red,maroon)">' +
+      '<span id="badge-label" style="-webkit-text-fill-color:white">STOP</span></div>' +
+      '<div id="layered"><p>Illustrated chapter</p></div>',
+  });
+  entries["OPS/Styles/main.css"] +=
+    '@layer book { #paper { background: -webkit-linear-gradient(white,white) !important }' +
+    '#paper-link { -webkit-text-fill-color:transparent !important } }' +
+    '#layered { background-image:linear-gradient(white,white),url("../Art/事务日志.png") }';
+  entries[paths.fixed] = entries[paths.fixed].replace("top:80px",
+    "top:80px;-webkit-text-fill-color:#171717;background:linear-gradient(white,white)");
+  const publication = await Epub.open(await fixtureBytes(entries), "publisher-ink");
+  t.after(() => publication.dispose());
+  const { page, text } = await browserReader(t, { book: publication });
+  const styles = () => text.locator("#paper").evaluate((paper) => {
+    const style = (id) => getComputedStyle(document.getElementById(id));
+    return {
+      paper: getComputedStyle(paper).backgroundImage,
+      text: style("ink").webkitTextFillColor, ink: style("ink").color,
+      linkText: getComputedStyle(document.querySelector("#paper-link strong")).webkitTextFillColor, link: style("paper-link").color,
+      plate: style("plate").backgroundImage, layers: style("layered").backgroundImage,
+      badge: style("badge").backgroundImage, badgeText: style("badge-label").webkitTextFillColor,
+    };
+  });
+  await page.locator("#appearance-button").click();
+  const original = await styles();
+  assert.match(original.paper, /gradient/);
+  assert.equal(original.text, "rgb(23, 23, 23)");
+  assert.equal(original.linkText, "rgba(0, 0, 0, 0)");
+  assert.match(original.plate, /gradient/);
+  assert.match(original.layers, /gradient.*url\("blob:/);
+  for (const theme of ["light", "sepia", "dark", "auto"]) {
+    if (theme === "auto") await page.evaluate(() => {
+      document.documentElement.style.setProperty("--vscode-editor-foreground", "#ddd");
+      document.documentElement.style.setProperty("--vscode-editor-background", "#222");
+      document.body.classList.add("vscode-dark");
+    });
+    await page.locator("#theme").selectOption(theme);
+    await text.locator("html[data-spine-contrast]").waitFor({ state: "attached" });
+    const actual = await styles();
+    assert.equal(actual.text, actual.ink);
+    assert.equal(actual.linkText, actual.link);
+    assert.equal(actual.paper, "none");
+    assert.equal(actual.layers, "none, " + original.layers.slice(original.layers.indexOf('url("blob:')));
+    assert.equal(actual.plate, original.plate);
+    assert.equal(actual.badge, original.badge);
+    assert.equal(actual.badgeText, original.badgeText);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--vscode-editor-foreground");
+    document.documentElement.style.removeProperty("--vscode-editor-background");
+    document.body.classList.remove("vscode-dark");
+  });
+  await text.locator("html:not([data-spine-contrast])").waitFor({ state: "attached" });
+  assert.deepEqual(await styles(), original);
+  await page.locator("#theme").selectOption("dark");
+  await page.locator("#appearance-button").click();
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor({ state: "visible" });
+  await page.locator("#next").click();
+  const fixed = await text.locator("#fixed-heading").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return [style.webkitTextFillColor, style.backgroundImage];
+  });
+  assert.equal(fixed[0], original.text);
+  assert.match(fixed[1], /gradient/);
+});
+
 test("VS Code high contrast restores dimmed text and preserves book artwork and fixed pages", async (t) => {
   const { page, text } = await browserReader(t, { book: contrastBook });
   const appearance = () => text.locator("#dim-copy").evaluate((node) => {
