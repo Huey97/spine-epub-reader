@@ -63,6 +63,8 @@ export const labels = {
   enlarge: ["Enlarge", "放大"],
   enlargeImage: ["Enlarge image", "放大插图"],
   imageViewport: ["Image view", "插图查看区"],
+  imageBackground: ["Background", "背景"],
+  imageBackgroundTheme: ["Theme", "跟随主题"],
   fitImage: ["Fit", "适应窗口"],
   actualImageSize: ["Actual size", "实际大小"],
   zoomInImage: ["Zoom in", "放大"],

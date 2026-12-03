@@ -15,6 +15,7 @@ export class Illustrations {
   private readonly viewport = this.dialog.querySelector<HTMLElement>("#illustration-viewport")!;
   private readonly image = this.dialog.querySelector<HTMLImageElement>("img")!;
   private readonly caption = this.dialog.querySelector<HTMLElement>("figcaption")!;
+  private readonly background = this.dialog.querySelector<HTMLSelectElement>("#illustration-background")!;
   private readonly fitButton = this.dialog.querySelector<HTMLButtonElement>("#illustration-fit")!;
   private readonly actualButton = this.dialog.querySelector<HTMLButtonElement>("#illustration-actual")!;
   private readonly smallerButton = this.dialog.querySelector<HTMLButtonElement>("#illustration-smaller")!;
@@ -55,6 +56,7 @@ export class Illustrations {
   show(illustration: Illustration, opener: HTMLButtonElement): void {
     this.current = { illustration, opener };
     this.scale = undefined;
+    this.background.value = "theme";
     this.image.src = illustration.url;
     this.image.alt = illustration.alt;
     this.image.lang = illustration.language;

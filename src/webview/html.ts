@@ -145,6 +145,13 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
   <dialog id="illustration-dialog" class="illustration-dialog" aria-labelledby="illustration-title">
     <header>
       <h2 id="illustration-title">${t("illustration")}</h2>
+      <label for="illustration-background">${t("imageBackground")}
+        <select id="illustration-background">
+          <option value="theme">${t("imageBackgroundTheme")}</option>
+          <option value="light">${t("light")}</option>
+          <option value="dark">${t("dark")}</option>
+        </select>
+      </label>
       <button id="illustration-close" type="button" autofocus>${t("close")}</button>
     </header>
     <figure>

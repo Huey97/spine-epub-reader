@@ -31,22 +31,29 @@ function pngPart(name, bytes) {
   return Buffer.concat([length, type, bytes, checksum]);
 }
 
-export function illustration(width = 480, height = 96, level = 6) {
-  const rows = Buffer.alloc(height * (width * 3 + 1));
+export function illustration(width = 480, height = 96, level = 6, transparent = false) {
+  const channels = transparent ? 4 : 3;
+  const stride = width * channels + 1;
+  const rows = Buffer.alloc(height * stride);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const position = y * (width * 3 + 1) + 1 + x * 3;
+      const position = y * stride + 1 + x * channels;
       const line = y > 46 && y < 51;
       const marker = [42, 160, 278, 396].some((v) => (v - x) ** 2 + (49 - y) ** 2 < 12 ** 2);
-      const colors = marker ? [44, 112, 100] : line ? [118, 158, 147] : [218, 234, 226];
-      rows.set(colors, position);
+      if (transparent) {
+        const shade = marker ? 0 : 255;
+        rows.set([shade, shade, shade, marker || line ? 255 : 0], position);
+      } else {
+        const colors = marker ? [44, 112, 100] : line ? [118, 158, 147] : [218, 234, 226];
+        rows.set(colors, position);
+      }
     }
   }
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8;
-  header[9] = 2;
+  header[9] = transparent ? 6 : 2;
   return Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
     pngPart("IHDR", header),

@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { Epub } from "../dist/test/epub/index.mjs";
 import { viewHtml } from "../dist/test/webview/html.mjs";
-import { fixtureBytes, paths, repeatedSpineEntries, testEntries } from "./fixtures.mjs";
+import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries } from "./fixtures.mjs";
 
 let browser, server, origin, book, contrastBook;
 const css = await readFile(new URL("../media/reader.css", import.meta.url));
@@ -306,6 +306,7 @@ test("A narrow split can inspect a linked raster figure without moving its readi
     .replace('<figure><img id="local-image"', '<figure><a href="chapter%202.xhtml#examples">' +
       '<picture><source srcset="../Art/事务日志.png 2x"/><img id="local-image"')
     .replace('alt="写入与检查点的示意图"/><figcaption>', 'alt="写入与检查点的示意图"/></picture></a><figcaption>');
+  fixture["OPS/Art/事务日志.png"] = illustration(480, 96, 6, true);
   const sample = await Epub.open(await fixtureBytes(fixture), "illustration-fixture");
   t.after(() => sample.dispose());
   const { page, text, state } = await browserReader(t, { book: sample, viewport: { width: 320, height: 182 } });
@@ -319,9 +320,14 @@ test("A narrow split can inspect a linked raster figure without moving its readi
   await page.keyboard.press("Enter");
 
   const dialog = page.getByRole("dialog", { name: "Illustration" });
+  const background = dialog.getByRole("combobox", { name: "Background" });
   const viewport = dialog.getByRole("region", { name: "Image view" });
+  const canvas = viewport.locator(":scope > div");
+  const canvasColor = () => canvas.evaluate((node) => getComputedStyle(node).backgroundColor);
   const image = dialog.getByRole("img", { name: "写入与检查点的示意图" });
   await dialog.waitFor();
+  assert.equal(await background.inputValue(), "theme");
+  assert.equal(await canvasColor(), "rgba(0, 0, 0, 0)");
   assert.equal(await dialog.locator("figcaption").innerText(), "图 1　日志写入与检查点");
   assert.equal(await image.evaluate(async (node) => { await node.decode(); return node.currentSrc; }),
     await inline.evaluate((node) => node.currentSrc));
@@ -337,6 +343,21 @@ test("A narrow split can inspect a linked raster figure without moving its readi
   assert.equal(await image.evaluate((node) => node.width), 480);
   await dialog.getByRole("button", { name: "Zoom in" }).press("Enter");
   assert.equal(await dialog.locator("output").innerText(), "150%");
+  const pan = () => viewport.evaluate((node) => [node.scrollLeft, node.scrollTop]);
+  await viewport.evaluate((node) => node.scrollTo(64, 16));
+  const panned = await pan();
+  await background.press("End");
+  assert.equal(await background.inputValue(), "dark");
+  assert.equal(await canvasColor(), "rgb(23, 24, 25)");
+  await background.press("ArrowUp");
+  assert.equal(await background.inputValue(), "light");
+  assert.equal(await canvasColor(), "rgb(255, 255, 255)");
+  assert.deepEqual(await pan(), panned);
+  assert.equal(await dialog.locator("output").innerText(), "150%");
+  assert.equal(await image.evaluate((node) => getComputedStyle(node).filter), "none");
+  assert.equal(await image.evaluate((node) => node.currentSrc), await inline.evaluate((node) => node.currentSrc));
+  assert.equal(await dialog.locator("figcaption").innerText(), "图 1　日志写入与检查点");
+  assert.equal(await background.evaluate((node) => node === document.activeElement), true);
   await viewport.evaluate((node) => node.scrollTo(0, 0));
   await viewport.focus();
   await page.keyboard.press("ArrowRight");
@@ -354,8 +375,15 @@ test("A narrow split can inspect a linked raster figure without moving its readi
   assert.equal(await text.getByRole("button", { name: /Remote image|Vector figure/ }).count(), 0);
   assert.deepEqual(state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path), [paths.first]);
   assert.equal(state.requests.some((url) => url.startsWith("https://example.invalid")), false);
+  assert.equal(state.messages.some(({ type }) => type === "preferences"), false);
   assert.deepEqual(state.errors, []);
 
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  assert.equal(await background.inputValue(), "theme");
+  assert.equal(await canvasColor(), "rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
   await inline.click();
   await text.locator("#examples").waitFor({ state: "visible" });
 });
