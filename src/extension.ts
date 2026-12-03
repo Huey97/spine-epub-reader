@@ -1,0 +1,267 @@
+import { createHash, randomUUID } from "node:crypto";
+import * as vscode from "vscode";
+import { Epub, externalReference, maxFileSize } from "./epub";
+import { BookError, maxBookmarks, position, preferences, type Bookmark, type ErrorCode, type FromReader, type Position, type ToReader } from "./model";
+import { viewHtml } from "./webview/html";
+
+const viewType = "spine-epub.reader";
+const historyKey = "readingPositions";
+const appearanceKey = "appearance";
+const bookmarksKey = "bookmarks";
+const maxSavedBooks = 256;
+
+function fileTitle(uri: vscode.Uri): string {
+  return uri.path.split("/").at(-1)?.replace(/\.epub$/i, "") || "EPUB";
+}
+
+function samePassage(first: Position, second: Position): boolean {
+  if (first.path !== second.path || first.block !== second.block) return false;
+  const offset = first.block === undefined ? first.fraction - second.fraction : first.offset - second.offset;
+  return Math.abs(offset) < 0.005;
+}
+
+async function openBook(uri: vscode.Uri): Promise<Epub> {
+  const title = fileTitle(uri);
+  if (uri.scheme === "file") return Epub.open(uri.fsPath, title);
+  let bytes: Uint8Array;
+  try {
+    if ((await vscode.workspace.fs.stat(uri)).size > maxFileSize) throw new BookError("archiveLimit");
+    bytes = await vscode.workspace.fs.readFile(uri);
+  } catch (cause) {
+    throw cause instanceof BookError ? cause : new BookError("readFile", { cause });
+  }
+  return Epub.open(bytes, title);
+}
+
+class ReaderDocument implements vscode.CustomDocument {
+  readonly key: string;
+  readonly load: Promise<Epub | ErrorCode>;
+  readonly bookmarksChanged = new vscode.EventEmitter<Bookmark[]>();
+
+  constructor(readonly uri: vscode.Uri) {
+    this.key = createHash("sha256").update(uri.toString()).digest("hex");
+    this.load = openBook(uri).catch((error: unknown) => error instanceof BookError ? error.code : "readFile");
+  }
+
+  dispose(): void {
+    this.bookmarksChanged.dispose();
+    void this.load.then((book) => { if (book instanceof Epub) book.dispose(); });
+  }
+}
+
+class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocument> {
+  private readonly history: Map<string, Position>;
+  private bookmarks: Map<string, Bookmark[]>;
+  private bookmarkWrites: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    const entries = context.globalState.get<Record<string, Position>>(historyKey, {});
+    this.history = new Map(Object.entries(entries).slice(-maxSavedBooks));
+    this.bookmarks = new Map(Object.entries(context.globalState.get<Record<string, Bookmark[]>>(bookmarksKey, {})));
+  }
+
+  private readBookmarks(document: ReaderDocument, book: Epub): Bookmark[] {
+    const entries = this.bookmarks.get(document.key);
+    if (!Array.isArray(entries)) return [];
+    const bookmarks: Bookmark[] = [];
+    for (const entry of entries) {
+      const saved = position(entry?.position);
+      if (!saved || !book.has(saved.path) || typeof entry.id !== "string" || typeof entry.label !== "string") continue;
+      bookmarks.push({ id: entry.id, label: entry.label.slice(0, 160), position: saved });
+      if (bookmarks.length >= maxBookmarks) break;
+    }
+    return bookmarks;
+  }
+
+  private updateBookmarks(document: ReaderDocument, book: Epub,
+    update: (entries: Bookmark[]) => { entries: Bookmark[]; status: "saved" | "removed" | "existing" }): Promise<"saved" | "removed" | "existing"> {
+    const task = this.bookmarkWrites.then(async () => {
+      const { entries, status } = update(this.readBookmarks(document, book));
+      if (status === "existing") return status;
+      const next = new Map(this.bookmarks);
+      next.delete(document.key);
+      if (entries.length) next.set(document.key, entries);
+      await this.context.globalState.update(bookmarksKey, Object.fromEntries(next));
+      this.bookmarks = next;
+      document.bookmarksChanged.fire(entries);
+      return status;
+    });
+    this.bookmarkWrites = task.catch(() => {});
+    return task;
+  }
+
+  openCustomDocument(uri: vscode.Uri): ReaderDocument {
+    return new ReaderDocument(uri);
+  }
+
+  resolveCustomEditor(document: ReaderDocument, panel: vscode.WebviewPanel): void {
+    const { webview } = panel;
+    const { extensionUri, globalState } = this.context;
+    const local = (...parts: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, ...parts)).toString();
+    let disposed = false;
+    let generation = 0;
+    let loadingChapter = false;
+    let requestedChapter: { path: string; id: number; generation: number } | undefined;
+    let searchController: AbortController | undefined;
+    let latestFootnote = -1;
+
+    const post = (message: ToReader, requestGeneration = generation) => {
+      if (!disposed && requestGeneration === generation) void webview.postMessage(message).then(undefined, () => {});
+    };
+    const bookmarkListener = document.bookmarksChanged.event((bookmarks) => post({ type: "bookmarks", bookmarks }));
+
+    const pumpChapters = async (book: Epub) => {
+      if (loadingChapter) return;
+      loadingChapter = true;
+      try {
+        while (requestedChapter && !disposed) {
+          const next = requestedChapter;
+          requestedChapter = undefined;
+          try {
+            const chapter = await book.chapter(next.path);
+            if (!requestedChapter) post({ type: "chapter", chapter, id: next.id }, next.generation);
+          } catch {
+            if (!requestedChapter) post({ type: "error", code: "chapter", id: next.id }, next.generation);
+          }
+        }
+      } finally {
+        loadingChapter = false;
+      }
+    };
+
+    webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist"), vscode.Uri.joinPath(extensionUri, "media")],
+    };
+    const receiver = webview.onDidReceiveMessage(async (message: FromReader | undefined) => {
+      if (disposed || !message || typeof message !== "object") return;
+      // The panel can outlive its script, whose request IDs restart on each ready message.
+      if (message.type === "ready") {
+        generation++;
+        requestedChapter = undefined;
+        latestFootnote = -1;
+        searchController?.abort();
+      }
+      const requestGeneration = generation;
+      const reply = (response: ToReader) => post(response, requestGeneration);
+      try {
+        const book = await document.load;
+        if (disposed || generation !== requestGeneration) return;
+        if (message.type === "ready") {
+          if (typeof book === "string") reply({ type: "error", code: book });
+          else reply({
+            type: "book", book: book.info,
+            position: position(this.history.get(document.key)),
+            preferences: preferences(globalState.get(appearanceKey)),
+            bookmarks: this.readBookmarks(document, book),
+          });
+          return;
+        }
+        if (!(book instanceof Epub)) return;
+        switch (message.type) {
+          case "chapter":
+            if (typeof message.path !== "string" || !book.has(message.path) || !Number.isSafeInteger(message.id)) return;
+            requestedChapter = { path: message.path, id: message.id, generation: requestGeneration };
+            await pumpChapters(book);
+            break;
+          case "footnote": {
+            if (typeof message.path !== "string" || !book.has(message.path) || !Number.isSafeInteger(message.id)) return;
+            latestFootnote = message.id;
+            const chapter = await book.chapter(message.path).catch(() => undefined);
+            if (latestFootnote === message.id) reply({ type: "footnote", chapter, id: message.id });
+            break;
+          }
+          case "saveBookmark":
+          case "removeBookmark": {
+            if (message.type === "removeBookmark" && (typeof message.id !== "string" || message.id.length > 80)) return;
+            const saved = message.type === "saveBookmark" ? position(message.position) : undefined;
+            if (message.type === "saveBookmark" && (!saved || !book.has(saved.path) || typeof message.label !== "string")) return;
+            try {
+              const status = await this.updateBookmarks(document, book, (entries) => {
+                if (message.type === "removeBookmark") {
+                  return { entries: entries.filter((entry) => entry.id !== message.id), status: "removed" };
+                }
+                if (entries.length >= maxBookmarks || entries.some((entry) => samePassage(entry.position, saved!))) {
+                  return { entries, status: "existing" };
+                }
+                const mark = { id: randomUUID(), position: saved!, label: message.label.trim().slice(0, 160) };
+                return { entries: [mark, ...entries], status: "saved" };
+              });
+              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status });
+            } catch {
+              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status: "failed" });
+            }
+            break;
+          }
+          case "position": {
+            const saved = position(message.value);
+            if (!saved || !book.has(saved.path)) return;
+            this.history.delete(document.key);
+            this.history.set(document.key, saved);
+            if (this.history.size > maxSavedBooks) this.history.delete(this.history.keys().next().value!);
+            await globalState.update(historyKey, Object.fromEntries(this.history));
+            break;
+          }
+          case "preferences":
+            await globalState.update(appearanceKey, preferences(message.value));
+            break;
+          case "external": {
+            const url = typeof message.url === "string" && externalReference(message.url);
+            if (url) await vscode.env.openExternal(vscode.Uri.parse(url));
+            break;
+          }
+          case "cancelSearch":
+            searchController?.abort();
+            break;
+          case "search": {
+            if (typeof message.query !== "string" || message.query.length > 120 || !Number.isSafeInteger(message.id)) return;
+            searchController?.abort();
+            const controller = new AbortController();
+            searchController = controller;
+            try {
+              const results = await book.search(message.query, controller.signal);
+              if (!controller.signal.aborted) reply({ type: "search", id: message.id, ...results });
+            } catch {
+              if (!controller.signal.aborted) reply({ type: "error", code: "search", id: message.id });
+            }
+            break;
+          }
+        }
+      } catch (error) {
+        console.warn("Spine EPUB Reader could not process a reader action", error);
+      }
+    });
+
+    panel.onDidDispose(() => {
+      disposed = true;
+      receiver.dispose();
+      bookmarkListener.dispose();
+      searchController?.abort();
+    });
+    webview.html = viewHtml({
+      source: webview.cspSource,
+      css: local("media", "reader.css"),
+      js: local("dist", "reader.js"),
+      language: vscode.env.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en",
+    });
+  }
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  const open = async (uri?: vscode.Uri) => {
+    const file = typeof uri?.scheme === "string" && typeof uri.path === "string" ? vscode.Uri.from(uri) : (await vscode.window.showOpenDialog({
+      canSelectFiles: true,
+      canSelectMany: false,
+      filters: { EPUB: ["epub"] },
+    }))?.[0];
+    if (file) await vscode.commands.executeCommand("vscode.openWith", file, viewType);
+  };
+  context.subscriptions.push(
+    vscode.window.registerCustomEditorProvider(viewType, new ReaderProvider(context), {
+      supportsMultipleEditorsPerDocument: true,
+      webviewOptions: { retainContextWhenHidden: false },
+    }),
+    vscode.commands.registerCommand("spine-epub.open", open),
+    vscode.commands.registerCommand("spine-epub.openFile", open),
+  );
+}

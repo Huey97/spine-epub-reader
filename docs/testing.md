@@ -1,0 +1,59 @@
+# 测试与验收
+
+测试使用 Linux x64、VS Code 桌面版 1.106.3、Chromium 157 与 Node.js 24.22.3。VSIX 安装和运行使用独立的 VS Code 用户配置。VS Code Server 1.147.0 也验证了扩展包安装。
+
+## 检查范围
+
+0.2.0 的验证包括 13 项核心测试、10 项 Webview 测试和 4 项桌面安装与集成测试。VSIX 完整性检查通过，本次生产依赖审计未报告漏洞。
+
+| 检查 | 用例 |
+| --- | --- |
+| EPUB 解析与资源 | EPUB 3 的分层目录、EPUB 2 的 NCX、RTL 阅读顺序、无目录回退、Unicode 与百分号编码路径、CSS 导入和图片、字体混淆、固定版式与 SVG |
+| 阅读界面 | 中文、ruby、MathML、长代码横向滚动、窄分屏表格、内嵌图片、缺图提示、隐藏和跨章节脚注、弹窗键盘焦点、同章样式、书签增删、全文搜索、切章抢占、排版调整后保留段落 |
+| 错误与归档边界 | 损坏的 ZIP、无 OPF、超过限额、单章损坏不妨碍读其他章节、远程嵌入资源被阻止、书内脚本未运行 |
+| 桌面端和共存 | 安装打包的 VSIX、用 Quick Open 打开大写扩展名 EPUB、含图正文、关闭并重开、重启 VS Code 后续读和书签回跳、与另一默认编辑器以及实际 Office Viewer 包切换 |
+
+界面自动化额外使用 468 px 宽的编辑区。真实桌面测试捕获了 VS Code Webview 消息传输图片字节的兼容性问题，已修正并回归。MathML 单字母变量测试也覆盖了没有数学字母字形的环境。
+
+公共样书读取了《Children’s Literature》的全部 3 个章节文件和《EPUB 3.0 Specification》的全部 11 个章节文件。两书合计解析出 11 项章节资源，加载时没有标记缺失图片。桌面端另外打开了《Children’s Literature》。 [EPUB 3 Samples](https://idpf.github.io/epub3-samples/30/samples.html)
+
+## 0.2.1 回归验证
+
+加入扩展宿主测试后，验证包含 21 项解析与宿主测试、14 项 Chromium Webview 测试和 4 项 VS Code 安装与桌面测试。新增场景包括直接从文件树打开、标签页恢复时隔离旧响应、图片在分栏尺寸变化后恢复、图像脚注、同段落多处书签，以及 182 px 高分栏中的排版面板。桌面共存测试使用实际的 Office Viewer 4.2.3 包。
+
+最后一轮性能复测使用 2,500 个章节的自制 EPUB。首章包含 12,000 个指向同一个辅助章节锚点的链接。每个版本预热两次后交替采样九次，计时从书籍打开后开始，到首章准备完成为止。复用章节路径索引后，中位数从 421 ms 降到 108 ms。两版生成的 12,000 个链接均保留章节路径与片段，计时范围为 Node.js 章节处理。
+
+## 加载速度与 Office Viewer 对照
+
+在同一台 Linux x64 主机上，从已启动的 VS Code 中打开样书。74.3 MiB 的自制 EPUB 有 72 章，每章包含一张约 1 MiB 的内嵌 PNG。计时开始于 Quick Open 中点击文件。含图时间取首章图片解码完成，操作就绪时间还等待阅读面板的加载状态结束。
+
+| 同机一轮测试 | Spine 0.2.0 | Office Viewer 4.2.3 |
+| --- | ---: | ---: |
+| 中文技术样书首章含图、面板可操作 | 516 ms | 1,929 ms |
+| 74.3 MiB 样书首章插图解码完成 | 328 ms | 2,792 ms |
+| 74.3 MiB 样书首章含图、面板可操作 | 328 ms | 11,135 ms |
+
+Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插图解码完成。中位数 117 ms，P95 为 167 ms。桌面数值包含编辑器界面和图片解码，文件系统缓存按测试环境自然保留。
+
+两款扩展都显示了同一技术样书的中文、插图、代码块和表格，并保留了原书的斜体样式。实测了在同一 VS Code 配置中由 Office Viewer 打开，再通过 **Reopen Editor With…** 切到 Spine。另测了同一书籍关闭、重开和重启 VS Code 后的段落恢复，以及书签的回跳和删除。
+
+## 复测命令
+
+```sh
+npm ci
+npm test
+npx playwright-core install chromium
+npm run test:ui
+npm run package
+node scripts/measure.mjs
+```
+
+桌面测试需要已解压或已安装的 VS Code 和可用的显示会话。Linux 可使用 Xvfb。用 `VSCODE_EXECUTABLE` 指向实际 VS Code 可执行文件，命令行包装器默认是同目录下的 `bin/code`，也可用 `VSCODE_CLI` 指定。设置 `OFFICE_VIEWER_VSIX` 可加入真实 Office Viewer 对照，`VSCODE_SERVER_CLI` 可使用另一个 VS Code CLI 在临时目录安装对照包。
+
+```sh
+VSCODE_EXECUTABLE=/path/to/code npm run test:integration
+```
+
+`SPINE_PUBLIC_EPUB` 可指定额外的公共样书，`SPINE_CAPTURE` 可保存桌面截图。用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 可复用现有 Chromium。
+
+首发范围为无 DRM 的 EPUB 2 和 EPUB 3、章节滚动、单页固定版式，归档限额为 160 MiB。阅读进度按章节顺序估算，续读使用段落锚点。Windows 和 macOS 的桌面体验待独立验证。

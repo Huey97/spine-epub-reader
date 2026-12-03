@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { compileFunction } from "node:vm";
+import { paths, writeFixture } from "./fixtures.mjs";
+
+const bundle = new URL("../dist/extension.cjs", import.meta.url);
+const source = await readFile(bundle, "utf8");
+const require = createRequire(bundle);
+
+async function readerHost(t, storedBookmarks = []) {
+  const directory = await mkdtemp(join(tmpdir(), "spine-host-"));
+  const file = join(directory, "Fixture.epub");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFixture(file);
+  const messages = [];
+  const key = createHash("sha256").update(file).digest("hex");
+  const values = new Map([["bookmarks", { [key]: storedBookmarks }]]);
+  let provider;
+  let receive;
+  let disposePanel;
+  class EventEmitter {
+    listeners = new Set();
+    event = (listener) => {
+      this.listeners.add(listener);
+      return { dispose: () => this.listeners.delete(listener) };
+    };
+    fire(value) {
+      for (const listener of this.listeners) listener(value);
+    }
+    dispose() { this.listeners.clear(); }
+  }
+  const api = {
+    Uri: { joinPath: (base, ...parts) => new URL(parts.join("/"), base) },
+    EventEmitter,
+    env: { language: "en" },
+    window: { registerCustomEditorProvider: (_, candidate) => { provider = candidate; } },
+    commands: { registerCommand: () => ({ dispose() {} }) },
+  };
+  const module = { exports: {} };
+  compileFunction(source, ["require", "module", "exports"])(
+    (id) => id === "vscode" ? api : require(id), module, module.exports,
+  );
+  module.exports.activate({
+    extensionUri: new URL("file:///extension/"),
+    subscriptions: [],
+    globalState: {
+      get: (key, fallback) => values.get(key) ?? fallback,
+      update: async (key, value) => { values.set(key, value); },
+    },
+  });
+  const document = provider.openCustomDocument({ scheme: "file", path: file, fsPath: file, toString: () => file });
+  provider.resolveCustomEditor(document, {
+    webview: {
+      cspSource: "self",
+      asWebviewUri: (uri) => uri,
+      postMessage: async (message) => { messages.push(message); return true; },
+      onDidReceiveMessage: (listener) => { receive = listener; return { dispose() {} }; },
+    },
+    onDidDispose: (listener) => { disposePanel = listener; },
+  });
+  t.after(() => { disposePanel(); document.dispose(); });
+  const book = await document.load;
+  assert.ok(typeof book !== "string");
+  return { receive, messages, book };
+}
+
+test("A recreated Webview cannot receive a footnote response from the previous session", async (t) => {
+  const { receive, messages, book } = await readerHost(t);
+  const old = Promise.withResolvers();
+  const fresh = Promise.withResolvers();
+  book.chapter = (path) => path === paths.first ? old.promise : fresh.promise;
+  await receive({ type: "ready" });
+  const previous = receive({ type: "footnote", path: paths.first, id: 1 });
+
+  await receive({ type: "ready" });
+  const current = receive({ type: "footnote", path: paths.notes, id: 1 });
+  old.resolve({ path: paths.first });
+  await previous;
+  assert.deepEqual(messages.filter(({ type }) => type === "footnote"), []);
+
+  fresh.resolve({ path: paths.notes });
+  await current;
+  assert.deepEqual(messages.filter(({ type }) => type === "footnote"), [
+    { type: "footnote", id: 1, chapter: { path: paths.notes } },
+  ]);
+});
+
+test("Bookmarks distinguish separate locations inside the same block and normalize stored positions", async (t) => {
+  const stored = { id: "legacy", label: "Legacy", position: { path: paths.first, block: -1, offset: -2, fraction: 2 } };
+  const { receive, messages } = await readerHost(t, [stored]);
+  await receive({ type: "ready" });
+  const save = async (offset) => {
+    await receive({ type: "saveBookmark", label: "Passage", position: { path: paths.first, block: 30, offset, fraction: 0.2 } });
+    return messages.at(-1).status;
+  };
+  assert.equal(await save(0.1), "saved");
+  assert.equal(await save(0.8), "saved");
+  assert.equal(await save(0.801), "existing");
+  await receive({ type: "ready" });
+  const bookmarks = messages.at(-1).bookmarks;
+  assert.equal(bookmarks.length, 3);
+  assert.deepEqual(bookmarks[2].position, { path: paths.first, block: undefined, offset: 0, fraction: 1 });
+});

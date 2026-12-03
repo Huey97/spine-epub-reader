@@ -1,0 +1,101 @@
+{
+  "name": "spine-epub-reader",
+  "displayName": "Spine EPUB Reader",
+  "description": "%extension.description%",
+  "version": "0.2.1",
+  "publisher": "spine-local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "epub",
+    "ebook",
+    "reader",
+    "reading",
+    "xhtml"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onCustomEditor:spine-epub.reader"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "spine-epub.reader",
+        "displayName": "Spine EPUB Reader",
+        "selector": [
+          {
+            "filenamePattern": "*.[eE][pP][uU][bB]"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "spine-epub.open",
+        "title": "%command.open%",
+        "category": "Spine EPUB Reader"
+      },
+      {
+        "command": "spine-epub.openFile",
+        "title": "%command.openFile%"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "spine-epub.openFile",
+          "when": "resourceExtname =~ /^\\.epub$/i && !explorerResourceIsFolder",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        { "command": "spine-epub.openFile", "when": "false" }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "npm run check && npm run build && node --test test/core.test.mjs test/host.test.mjs",
+    "test:ui": "npm run build && node --test test/webview.test.mjs",
+    "package": "node -e \"require('node:fs').mkdirSync('release', { recursive: true })\" && vsce package --no-dependencies --allow-missing-repository --no-rewrite-relative-links -o release/",
+    "vscode:prepublish": "npm run check && npm run build",
+    "test:integration": "node --test test/integration.test.mjs"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "css-tree": "^3.1.0",
+    "parse5": "^8.0.0",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/css-tree": "^2.3.10",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.106.0",
+    "@types/yauzl": "^2.10.3",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.27.0",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.9.3",
+    "yazl": "^3.3.1"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#173d38",
+    "theme": "dark"
+  }
+}

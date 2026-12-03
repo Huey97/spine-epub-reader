@@ -1,0 +1,375 @@
+import { defaultTreeAdapter, html as htmlSyntax, parse, serialize, type DefaultTreeAdapterTypes as Html } from "parse5";
+import { BookError, type Chapter, type SearchHit, type Section, type Target } from "../model";
+import { Archive, decodeText, MiB } from "./archive";
+import { ChapterAssets } from "./assets";
+import { htmlAttribute, htmlElements, type Publication } from "./package";
+import { externalReference, resolveReference } from "./paths";
+import { ChapterStyles } from "./styles";
+
+export const maxChapterText = 3 * MiB;
+const maxNodes = 60_000;
+const maxDepth = 100;
+const reflowTags = words(`
+  a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup
+  dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup
+  hr i img ins kbd li main mark nav ol p picture pre q rp rt ruby s samp section small
+  source span strong sub summary sup table tbody td th thead tfoot time tr u ul var wbr
+`);
+const svgTags = words(`
+  svg g path circle ellipse rect line polyline polygon text tspan textpath title desc
+  defs symbol use image lineargradient radialgradient stop pattern mask clippath marker
+`);
+const mathTags = words(`
+  math mrow mi mn mo mtext mspace ms mfrac msqrt mroot msub msup msubsup munder mover
+  munderover mmultiscripts mprescripts none mtable mtr mtd mpadded mphantom mstyle semantics
+`);
+const suppressed = words(`
+  script style link meta base title head template iframe frame frameset object embed applet
+  noscript foreignobject forms form button input textarea select option datalist audio video
+  canvas portal fencedframe track annotation annotation-xml
+`);
+const sharedAttributes = words("id name class title lang dir role xml:lang epub:type");
+const htmlAttributes = words("alt width height colspan rowspan headers abbr scope span start reversed type value open datetime cite");
+const svgAttributes = words(`
+  viewbox preserveaspectratio x y x1 y1 x2 y2 dx dy cx cy r rx ry width height pathlength
+  d points transform fill fill-rule fill-opacity stroke stroke-width stroke-linecap
+  stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset stroke-opacity
+  opacity vector-effect clip-path clip-rule mask marker-start marker-mid marker-end
+  gradientunits gradienttransform spreadmethod fx fy fr offset stop-color stop-opacity
+  patternunits patterncontentunits patterntransform maskunits maskcontentunits
+  clippathunits markerwidth markerheight markerunits orient refx refy
+  font-family font-size font-style font-weight text-anchor dominant-baseline textlength
+  lengthadjust writing-mode text-decoration
+`);
+const mathAttributes = words(`
+  display displaystyle mathvariant mathsize mathcolor mathbackground scriptlevel
+  stretchy fence separator symmetric largeop movablelimits accent accentunder
+  lspace rspace maxsize minsize linethickness bevelled width height depth notation
+  columnalign columnspacing rowalign rowspacing columnspan rowspan align
+`);
+const blockTags = words("h1 h2 h3 h4 h5 h6 p pre li dd dt blockquote figcaption td th figure address div svg math");
+const textBoundaries = new Set([...blockTags, ...words("article aside section header footer main table tr ul ol dl br hr")]);
+const bodyAttributes = words("id class lang xml:lang dir title role");
+const svgNamespace = "http://www.w3.org/2000/svg";
+const mathNamespace = "http://www.w3.org/1998/Math/MathML";
+const noteTypes = words("footnote endnote rearnote");
+const noteRoles = words("doc-footnote doc-endnote");
+
+function words(value: string): Set<string> {
+  return new Set(value.trim().split(/\s+/));
+}
+
+export function normalizeText(value: string): string {
+  return value.replace(/\s+/gu, " ").trim().normalize("NFC");
+}
+
+export function searchExpression(query: string): RegExp {
+  return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+}
+
+function qualified(attribute: Html.Element["attrs"][number]): string {
+  return attribute.prefix ? attribute.prefix + ":" + attribute.name : attribute.name;
+}
+
+function hasSemantic(node: Html.Element, attribute: string, tokens: Set<string>): boolean {
+  return node.attrs.some((attr) => qualified(attr) === attribute && attr.value.split(/\s+/).some((token) => tokens.has(token)));
+}
+
+function contextAttributes(element: Html.Element): Record<string, string> {
+  return Object.fromEntries(element.attrs
+    .map((attr) => [qualified(attr), attr.value] as const)
+    .filter(([key]) => bodyAttributes.has(key) || key === "style"));
+}
+
+function baseFor(base: string, node: Html.Element): string {
+  const relative = node.attrs.find((attr) => qualified(attr) === "xml:base")?.value;
+  if (!relative) return base;
+  const path = resolveReference(base, relative.endsWith("/") ? relative + "_" : relative)?.path;
+  // An external base must not reinterpret relative resources as archive paths.
+  return path ?? "https://invalid.invalid/_";
+}
+
+interface ParsedChapter {
+  html: Html.Element;
+  body: Html.Element;
+  head: Html.Element;
+  nodes: { node: Html.Element; base: string }[];
+  sheets: { base: string; href?: string; source?: string; media: string }[];
+  passages: { block: number; text: string }[];
+}
+
+function parseChapter(source: string, path: string, search = false): ParsedChapter {
+  const root = parse(source, { scriptingEnabled: false });
+  const html = htmlElements(root).find((node) => node.tagName === "html")!;
+  const head = htmlElements(html).find((node) => node.tagName === "head")!;
+  const body = htmlElements(html).find((node) => node.tagName === "body")!;
+  const documentBase = baseFor(path, html);
+  const nodes: ParsedChapter["nodes"] = [];
+  const sheets: ParsedChapter["sheets"] = [];
+  const passages: ParsedChapter["passages"] = [];
+  let nodeCount = 0;
+  let blockCount = 0;
+  // Keep existing reading positions stable by reserving separate IDs for unwrapped text.
+  let looseCount = maxNodes;
+  let looseBlock: number | undefined;
+  let currentPassage: ParsedChapter["passages"][number] | undefined;
+
+  function appendText(block: number, text: string): void {
+    const anchor = block || looseBlock;
+    if (!search || anchor === undefined) return;
+    if (currentPassage?.block !== anchor) {
+      currentPassage = { block: anchor, text: "" };
+      passages.push(currentPassage);
+    }
+    currentPassage.text += text;
+  }
+
+  function closePassage(): void {
+    currentPassage = undefined;
+    looseBlock = undefined;
+  }
+
+  function stylesheet(node: Html.Element, base: string): void {
+    if (sheets.length >= 64) return;
+    const media = htmlAttribute(node, "media");
+    if (node.tagName === "style") {
+      const content = node.childNodes.map((child) => "value" in child ? child.value : "").join("");
+      sheets.push({ base, source: content, media });
+    } else if (node.tagName === "link" && htmlAttribute(node, "rel").toLowerCase().split(/\s+/).includes("stylesheet") &&
+               !htmlAttribute(node, "rel").toLowerCase().split(/\s+/).includes("alternate")) {
+      sheets.push({ base, href: htmlAttribute(node, "href"), media });
+    }
+  }
+
+  function filter(parent: Html.Element, base: string, depth: number, block: number): Html.ChildNode[] {
+    if (depth >= maxDepth) return [];
+    const kept: Html.ChildNode[] = [];
+    for (const node of parent.childNodes) {
+      if (++nodeCount > maxNodes) throw new BookError("archiveLimit");
+      if ("value" in node) {
+        if (!block && looseBlock === undefined && /\S/u.test(node.value)) {
+          looseBlock = ++looseCount;
+          const anchor = defaultTreeAdapter.createElement("span", htmlSyntax.NS.HTML, [
+            { name: "data-spine-block", value: String(looseBlock) },
+          ]);
+          defaultTreeAdapter.appendChild(anchor, node);
+          kept.push(anchor);
+        } else {
+          kept.push(node);
+        }
+        appendText(block, node.value);
+      } else if ("tagName" in node) {
+        const tag = node.tagName.toLowerCase();
+        const itemBase = baseFor(base, node);
+        if (suppressed.has(tag)) {
+          stylesheet(node, itemBase);
+          continue;
+        }
+        const note = hasSemantic(node, "epub:type", noteTypes) || hasSemantic(node, "role", noteRoles);
+        const hidden = node.attrs.some((attr) => attr.name === "hidden");
+        if (hidden && !note) continue;
+        const attributes = node.namespaceURI === svgNamespace ? svgAttributes : node.namespaceURI === mathNamespace ? mathAttributes : htmlAttributes;
+        const tags = node.namespaceURI === svgNamespace ? svgTags : node.namespaceURI === mathNamespace ? mathTags : reflowTags;
+        if (!tags.has(tag)) {
+          kept.push(...filter(node, itemBase, depth + 1, block));
+          continue;
+        }
+
+        const oldStyle = htmlAttribute(node, "style");
+        const href = node.attrs.find((attr) => attr.name === "href")?.value;
+        const src = htmlAttribute(node, "src");
+        const srcset = htmlAttribute(node, "srcset");
+        const media = htmlAttribute(node, "media");
+        const sizes = htmlAttribute(node, "sizes");
+        node.attrs = node.attrs.filter((attr) => {
+          const name = qualified(attr).toLowerCase();
+          if (sharedAttributes.has(name) || name.startsWith("aria-")) return true;
+          if (!attributes.has(name) || attr.value.length > 20_000) return false;
+          return node.namespaceURI !== svgNamespace || !/url\s*\(/i.test(attr.value) || /^url\(\s*#[^()]*\s*\)$/i.test(attr.value);
+        });
+        if (note) {
+          node.attrs.push({ name: "data-spine-note", value: "" });
+          if (hidden) node.attrs.push({ name: "hidden", value: "" });
+        }
+        if (!htmlAttribute(node, "id") && tag === "a" && htmlAttribute(node, "name")) {
+          node.attrs.push({ name: "id", value: htmlAttribute(node, "name") });
+        }
+        if (href) node.attrs.push({ name: "data-book-href", value: href });
+        if (src) node.attrs.push({ name: "data-book-src", value: src });
+        if (srcset) node.attrs.push({ name: "data-book-srcset", value: srcset });
+        if (media && tag === "source") node.attrs.push({ name: "media", value: media });
+        if (sizes && (tag === "source" || tag === "img")) node.attrs.push({ name: "sizes", value: sizes });
+        if (oldStyle) node.attrs.push({ name: "data-book-style", value: oldStyle });
+        const identifier = tag === "mi" && node.namespaceURI === mathNamespace && !htmlAttribute(node, "mathvariant")
+          ? node.childNodes[0]
+          : undefined;
+        if (node.childNodes.length === 1 && identifier && "value" in identifier && /^\p{L}$/u.test(identifier.value.trim())) {
+          node.attrs.push({ name: "data-spine-math-identifier", value: "" });
+        }
+
+        const marker = blockTags.has(tag) ? ++blockCount : block;
+        if (marker !== block) {
+          closePassage();
+          node.attrs.push({ name: "data-spine-block", value: String(marker) });
+        } else if (textBoundaries.has(tag)) appendText(block, " ");
+        nodes.push({ node, base: itemBase });
+        node.childNodes = filter(node, itemBase, depth + 1, marker);
+        for (const child of node.childNodes) child.parentNode = node;
+        if (marker !== block) closePassage();
+        else if (textBoundaries.has(tag)) appendText(block, " ");
+        kept.push(node);
+      }
+    }
+    return kept;
+  }
+
+  for (const element of htmlElements(head)) stylesheet(element, baseFor(documentBase, element));
+  body.childNodes = filter(body, baseFor(documentBase, body), 0, 0);
+  for (const child of body.childNodes) child.parentNode = body;
+  return { html, head, body, nodes, sheets, passages };
+}
+
+export function chapterHits(source: string, path: string, query: RegExp, limit: number): SearchHit[] {
+  const { passages } = parseChapter(source, path, true);
+  const hits: SearchHit[] = [];
+  const matched = new Set<number>();
+  for (const { block, text: raw } of passages) {
+    if (matched.has(block)) continue;
+    const text = normalizeText(raw);
+    const match = query.exec(text);
+    if (!match) continue;
+    const start = Math.max(0, match.index - 48);
+    const end = Math.min(text.length, match.index + match[0].length + 78);
+    const excerpt = (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+    hits.push({ path, block, excerpt });
+    matched.add(block);
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+function viewport(chapter: ParsedChapter, section: Section): Chapter["viewport"] {
+  if (!section.fixed) return;
+  const metadata = htmlElements(chapter.head).find((element) => element.tagName === "meta" && htmlAttribute(element, "name").toLowerCase() === "viewport");
+  const content = htmlAttribute(metadata, "content");
+  let width = Number(/\bwidth\s*=\s*(\d+(?:\.\d+)?)/i.exec(content)?.[1]);
+  let height = Number(/\bheight\s*=\s*(\d+(?:\.\d+)?)/i.exec(content)?.[1]);
+  let svg: Html.Element | undefined;
+  if (!width || !height) {
+    svg = htmlElements(chapter.body).find((element) => element.tagName === "svg");
+    if (!svg) return;
+    const viewBox = htmlAttribute(svg, "viewBox").trim().split(/[\s,]+/).map(Number);
+    if (viewBox.length === 4 && viewBox.every(Number.isFinite) && viewBox[2]! > 0 && viewBox[3]! > 0) {
+      width = viewBox[2]!;
+      height = viewBox[3]!;
+    } else {
+      const pixels = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i;
+      width = Number(pixels.exec(htmlAttribute(svg, "width"))?.[1]);
+      height = Number(pixels.exec(htmlAttribute(svg, "height"))?.[1]);
+    }
+  }
+  if (!(width > 0 && height > 0 && width <= 20_000 && height <= 20_000)) return;
+  if (svg) {
+    if (!htmlAttribute(svg, "width")) svg.attrs.push({ name: "width", value: String(width) });
+    if (!htmlAttribute(svg, "height")) svg.attrs.push({ name: "height", value: String(height) });
+  }
+  return { width, height };
+}
+
+async function rewriteSrcset(assets: ChapterAssets, base: string, value: string): Promise<string> {
+  const candidates: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    value = value.replace(/^[,\s]+/, "");
+    // A data URL uses a comma within the URL, before its base64 content.
+    const reference = /^(?:data:\S+|[^,\s]+)/i.exec(value)?.[0];
+    if (!reference) break;
+    value = value.slice(reference.length);
+    let descriptor = "";
+    if (!reference.endsWith(",")) {
+      const separator = value.indexOf(",");
+      descriptor = (separator < 0 ? value : value.slice(0, separator)).trim();
+      value = separator < 0 ? "" : value.slice(separator + 1);
+    }
+    if (descriptor && !/^(?:[0-9]+w|(?:[0-9]+|[0-9]*\.[0-9]+)x)$/.test(descriptor)) continue;
+    const url = await assets.url(base, reference.replace(/,+$/, ""), true);
+    if (url) candidates.push(descriptor ? url + " " + descriptor : url);
+  }
+  return candidates.join(", ");
+}
+
+function setLink(node: Html.Element, target: Target | undefined, external: string | undefined): void {
+  if (!target && !external) return;
+  node.attrs.push({ name: "href", value: "#" });
+  if (target) {
+    node.attrs.push({ name: "data-spine-path", value: target.path });
+    if (target.fragment) node.attrs.push({ name: "data-spine-fragment", value: target.fragment });
+  } else if (external) {
+    node.attrs.push({ name: "data-spine-external", value: external });
+  }
+}
+
+export async function renderChapter(archive: Archive, book: Publication, section: Section,
+  sections: ReadonlyMap<string, Section>): Promise<Chapter> {
+  const chapter = parseChapter(decodeText(await archive.read(section.path, maxChapterText)), section.path);
+  const assets = new ChapterAssets(archive, book);
+  const css = new ChapterStyles(archive, assets);
+  const styles: string[] = [];
+  for (const sheet of chapter.sheets) {
+    const result = sheet.href ? await css.sheet(sheet.base, sheet.href) : await css.rewrite(sheet.source ?? "", sheet.base);
+    if (result) {
+      // A media condition is parsed as CSS before it can wrap otherwise valid rules.
+      styles.push(sheet.media ? await css.rewrite("@media " + sheet.media + "{" + result + "}", sheet.base) : result);
+    }
+  }
+
+  const html = contextAttributes(chapter.html);
+  const body = contextAttributes(chapter.body);
+  for (const [context, base] of [[html, baseFor(section.path, chapter.html)], [body, baseFor(baseFor(section.path, chapter.html), chapter.body)]] as const) {
+    if (context.style) context.style = await css.rewrite(context.style, base, true);
+  }
+
+  let omittedImages = 0;
+  for (const { node, base } of chapter.nodes) {
+    const tag = node.tagName.toLowerCase();
+    const href = htmlAttribute(node, "data-book-href");
+    const src = htmlAttribute(node, "data-book-src");
+    const srcset = htmlAttribute(node, "data-book-srcset");
+    const style = htmlAttribute(node, "data-book-style");
+    node.attrs = node.attrs.filter((attribute) => !attribute.name.startsWith("data-book-"));
+    if (style) {
+      const rewritten = await css.rewrite(style, base, true);
+      if (rewritten) node.attrs.push({ name: "data-spine-style", value: rewritten });
+    }
+    if (tag === "a" && href) {
+      const target = resolveReference(href.startsWith("#") ? section.path : base, href);
+      const local = target && sections.has(target.path) ? target : undefined;
+      setLink(node, local, local ? undefined : externalReference(href));
+    }
+    if (tag === "use" && href.startsWith("#")) node.attrs.push({ name: "href", value: href });
+    if (tag === "img" || tag === "source" || tag === "image") {
+      const url = (src || tag === "image" && href) ? await assets.url(base, src || href, true) : undefined;
+      const candidates = srcset ? await rewriteSrcset(assets, base, srcset) : "";
+      if (url) node.attrs.push({ name: tag === "image" ? "href" : "src", value: url });
+      if (candidates && tag !== "image") node.attrs.push({ name: "srcset", value: candidates });
+      if ((src || href || srcset) && !url && !candidates && tag !== "source") {
+        const picture = node.parentNode;
+        const hasSource = picture?.nodeName === "picture" && htmlElements(picture)
+          .some((sibling) => sibling.tagName === "source" && htmlAttribute(sibling, "srcset"));
+        if (!hasSource) omittedImages++;
+        node.attrs.push({ name: "data-spine-image-omitted", value: "" });
+      }
+    }
+  }
+
+  const dimensions = viewport(chapter, section);
+  return {
+    path: section.path,
+    markup: serialize(chapter.body),
+    styles: styles.join("\n"),
+    viewport: dimensions,
+    body,
+    html,
+    assets: assets.assets,
+    omittedImages,
+  };
+}

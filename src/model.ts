@@ -1,0 +1,138 @@
+export interface Target {
+  path: string;
+  fragment?: string;
+}
+
+export interface Position {
+  path: string;
+  block?: number;
+  offset: number;
+  fraction: number;
+}
+
+export interface Bookmark {
+  id: string;
+  position: Position;
+  label: string;
+}
+
+export const maxBookmarks = 100;
+
+export interface Section {
+  path: string;
+  fixed: boolean;
+  linear: boolean;
+}
+
+export interface TocEntry {
+  label: string;
+  target?: Target;
+  children: TocEntry[];
+}
+
+export interface BookInfo {
+  title: string;
+  authors: string[];
+  language?: string;
+  rtl: boolean;
+  toc: TocEntry[];
+  sections: Section[];
+}
+
+export interface Chapter {
+  path: string;
+  markup: string;
+  styles: string;
+  body: Record<string, string>;
+  html: Record<string, string>;
+  viewport?: { width: number; height: number };
+  assets: { mime: string; bytes: Uint8Array }[];
+  omittedImages: number;
+}
+
+export interface SearchHit {
+  path: string;
+  block: number;
+  excerpt: string;
+}
+
+export interface Preferences {
+  theme: "auto" | "light" | "sepia" | "dark";
+  font: "book" | "serif" | "sans";
+  size: number;
+  spacing: number;
+  publisherStyles: boolean;
+}
+
+export const defaults: Preferences = {
+  theme: "auto",
+  font: "book",
+  size: 100,
+  spacing: 1.7,
+  publisherStyles: true,
+};
+
+export function preferences(value: unknown): Preferences {
+  const item = value as Partial<Preferences> | null | undefined;
+  return {
+    theme: item?.theme === "light" || item?.theme === "sepia" || item?.theme === "dark" ? item.theme : "auto",
+    font: item?.font === "sans" || item?.font === "serif" ? item.font : "book",
+    size: bounded(item?.size, 75, 200, defaults.size),
+    spacing: bounded(item?.spacing, 1.35, 2.15, defaults.spacing),
+    publisherStyles: typeof item?.publisherStyles === "boolean" ? item.publisherStyles : defaults.publisherStyles,
+  };
+}
+
+export function bounded(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+export function position(value: unknown): Position | undefined {
+  const item = value as Partial<Position> | null | undefined;
+  if (typeof item?.path !== "string" || item.path.length > 4096) return;
+  return {
+    path: item.path,
+    block: Number.isSafeInteger(item.block) && Number(item.block) >= 0 ? item.block : undefined,
+    offset: bounded(item.offset, 0, 1, 0),
+    fraction: bounded(item.fraction, 0, 1, 0),
+  };
+}
+
+export const errorText = {
+  missingPackage: ["The EPUB is missing its package or container document.", "这本 EPUB 缺少容器或书籍索引文件。"],
+  invalidBook: ["This file is damaged or is not a readable EPUB.", "文件已损坏，或无法识别为 EPUB。"],
+  archiveLimit: ["This EPUB exceeds the reader’s archive size limit.", "这本 EPUB 超出了阅读器的体积上限。"],
+  encrypted: ["This EPUB contains encrypted content. Open a DRM-free copy.", "这本 EPUB 含有加密内容。请打开无 DRM 的版本。"],
+  noChapters: ["The EPUB has no readable chapters in its reading order.", "这本 EPUB 的阅读顺序中没有可显示的章节。"],
+  readFile: ["The EPUB file could not be read. Check that it still exists and is accessible.", "无法读取 EPUB 文件。请确认文件仍然存在，且拥有读取权限。"],
+  chapter: ["This chapter could not be displayed.", "无法显示这一章。"],
+  search: ["Search could not finish. Try searching again.", "搜索未能完成，请重试。"],
+} as const;
+
+export type ErrorCode = keyof typeof errorText;
+
+export class BookError extends Error {
+  constructor(readonly code: ErrorCode, options?: ErrorOptions) {
+    super(errorText[code][0], options);
+  }
+}
+
+export type FromReader =
+  | { type: "ready" }
+  | { type: "chapter"; path: string; id: number }
+  | { type: "footnote"; path: string; id: number }
+  | { type: "saveBookmark"; position: Position; label: string }
+  | { type: "removeBookmark"; id: string }
+  | { type: "position"; value: Position }
+  | { type: "preferences"; value: Preferences }
+  | { type: "search"; query: string; id: number }
+  | { type: "cancelSearch" }
+  | { type: "external"; url: string };
+
+export type ToReader =
+  | { type: "book"; book: BookInfo; preferences: Preferences; position?: Position; bookmarks: Bookmark[] }
+  | { type: "chapter"; chapter: Chapter; id: number }
+  | { type: "footnote"; chapter?: Chapter; id: number }
+  | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" }
+  | { type: "search"; hits: SearchHit[]; truncated: boolean; skipped: number; id: number }
+  | { type: "error"; code: ErrorCode; id?: number };

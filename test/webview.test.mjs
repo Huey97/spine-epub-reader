@@ -1,0 +1,392 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright-core";
+import { Epub } from "../dist/test/epub/index.mjs";
+import { viewHtml } from "../dist/test/webview/html.mjs";
+import { fixtureBytes, paths, testEntries } from "./fixtures.mjs";
+
+let browser, server, origin, book;
+const css = await readFile(new URL("../media/reader.css", import.meta.url));
+const reader = await readFile(new URL("../dist/reader.js", import.meta.url));
+
+before(async () => {
+  const fixture = testEntries({
+    extra: '<p id="broken-figure"><img src="../Art/unknown.png" alt="Missing chart"/></p>' +
+      '<p id="literal-asset-token" title="spine-book-asset:0;">spine-book-asset:0;</p>' +
+      '<picture id="responsive"><source srcset="../Art/事务日志.png 1x, data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 2x" media="(min-width: 620px)"/><img src="../Art/unknown.png" alt="Responsive chart"/></picture>' +
+      '<p><img src="https://example.invalid/illustration.png" alt="Remote chart"/></p>' +
+      '<script>document.body.setAttribute("data-script-ran", "true");</script>' +
+      '<p><a href="#inline-note">行内脚注</a> <a epub:type="noteref" href="notes.xhtml#missing">缺失脚注</a></p>' +
+      '<p><a epub:type="noteref" href="notes.xhtml#image-note">图像脚注</a></p>' +
+      '<aside id="inline-note" role="doc-footnote" aria-hidden="true" style="display:none!important"><p>本章脚注内容。</p></aside>' +
+      '<div style="display:none">' + '<p>Publisher-hidden material.</p>'.repeat(96) + '</div>',
+  });
+  fixture[paths.notes] = fixture[paths.notes].replace("</body>",
+    '<img id="image-note" src="../Art/事务日志.png" alt="図の注釈"/></body>');
+  book = await Epub.open(await fixtureBytes(fixture), "fixture");
+  server = createServer((req, res) => {
+    if (req.url === "/reader.js") {
+      res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+      res.end(reader);
+    } else if (req.url === "/reader.css") {
+      res.setHeader("Content-Type", "text/css; charset=utf-8");
+      res.end(css);
+    } else {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(viewHtml({ source: origin, css: "/reader.css", js: "/reader.js", language: req.url === "/zh" ? "zh-CN" : "en" }));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.closeAllConnections();
+  server?.close();
+  book?.dispose();
+});
+
+async function browserReader(t, options = {}) {
+  const page = await browser.newPage({ viewport: options.viewport ?? { width: 1160, height: 800 } });
+  page.setDefaultTimeout(7000);
+  t.after(() => page.close());
+  const state = { messages: [], errors: [], requests: [], position: undefined, preferences: undefined, bookmarks: [] };
+  page.on("pageerror", (error) => state.errors.push(error.message));
+  page.on("request", (request) => state.requests.push(request.url()));
+  await page.exposeBinding("spineHostAction", async (_, message) => {
+    state.messages.push(message);
+    let response;
+    if (message.type === "ready") {
+      response = options.error ? { type: "error", code: options.error } : {
+        type: "book", book: book.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks,
+      };
+    } else if (message.type === "chapter" || message.type === "footnote") {
+      const delay = message.type === "footnote" ? options.noteDelay : message.path === paths.second && options.delay;
+      if (delay) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      const chapter = await book.chapter(message.path);
+      response = { type: message.type, id: message.id, chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) } };
+    } else if (message.type === "saveBookmark") {
+      const existing = state.bookmarks.some((entry) => entry.position.path === message.position.path && entry.position.block === message.position.block);
+      if (!existing) state.bookmarks.unshift({ id: crypto.randomUUID(), position: message.position, label: message.label });
+      response = { type: "bookmarks", bookmarks: state.bookmarks, status: existing ? "existing" : "saved" };
+    } else if (message.type === "removeBookmark") {
+      state.bookmarks = state.bookmarks.filter((entry) => entry.id !== message.id);
+      response = { type: "bookmarks", bookmarks: state.bookmarks, status: "removed" };
+    } else if (message.type === "position") {
+      state.position = message.value;
+    } else if (message.type === "preferences") {
+      state.preferences = message.value;
+    } else if (message.type === "search") {
+      response = { type: "search", id: message.id, ...await book.search(message.query) };
+    }
+    if (response && !page.isClosed()) await page.evaluate((data) => window.postMessage(data, "*"), response);
+  });
+  await page.addInitScript(() => {
+    window.acquireVsCodeApi = () => {
+      let transient;
+      return {
+        getState: () => transient,
+        setState: (value) => { transient = value; },
+        postMessage: (message) => { void window.spineHostAction(message).catch(() => {}); },
+      };
+    };
+  });
+  await page.goto(origin + (options.chinese ? "/zh" : "/en"));
+  const text = page.frameLocator("#chapter");
+  if (!options.error) {
+    await text.locator("#start").waitFor({ state: "visible" });
+  }
+  return { page, text, state };
+}
+
+test("Renders Chinese text, inline math, embedded image and publisher CSS", async (t) => {
+  const { page, text, state } = await browserReader(t, { chinese: true });
+  assert.equal(await page.locator("#book-title").innerText(), "数据库读本");
+  assert.equal(await page.locator("#contents-button").innerText(), "目录");
+  await text.locator("#local-image").evaluate((image) => image.decode());
+  assert.equal(await text.locator("#local-image").evaluate((image) => image.naturalWidth), 480);
+  assert.equal(await text.locator("#literal-asset-token").innerText(), "spine-book-asset:0;");
+  assert.equal(await text.locator("#literal-asset-token").getAttribute("title"), "spine-book-asset:0;");
+  assert.equal(await text.locator("math").count(), 1);
+  const variable = await text.locator("math mi").evaluate((element) => ({
+    text: element.textContent, transform: getComputedStyle(element).textTransform, style: getComputedStyle(element).fontStyle,
+  }));
+  assert.deepEqual(variable, { text: "n", transform: "none", style: "italic" });
+  assert.equal(await text.locator("ruby rt").innerText(), "yí zhì xìng");
+  assert.equal(await text.locator("#intro").evaluate((node) => getComputedStyle(node).fontStyle), "italic");
+  assert.match(await text.locator("body").evaluate((node) => getComputedStyle(node).fontFamily), /^Georgia/);
+  assert.equal(await text.locator("body").evaluate((node) => getComputedStyle(node).lineHeight), "30.6px");
+  assert.equal(await text.locator("#broken-figure").innerText(), "插图无法加载 · Missing chart");
+  assert.equal(await text.locator("body").getAttribute("data-script-ran"), null);
+  assert.equal(state.requests.some((url) => url.startsWith("https://example.invalid")), false);
+  assert.deepEqual(state.errors, []);
+  if (process.env.SPINE_UI_CAPTURE) await page.screenshot({ path: process.env.SPINE_UI_CAPTURE });
+});
+
+test("Responsive images recover when a resize makes a local source available again", async (t) => {
+  const { page, text } = await browserReader(t);
+  const image = text.locator("#responsive img");
+  const badge = text.getByText(/unavailable.*Responsive chart/i);
+  const { naturalWidth } = await image.evaluate(async (node) => {
+    await node.decode();
+    return { naturalWidth: node.naturalWidth };
+  });
+  assert.equal(naturalWidth, 480);
+  await page.setViewportSize({ width: 450, height: 800 });
+  await badge.waitFor({ state: "visible" });
+  assert.equal(await image.isVisible(), false);
+  await page.setViewportSize({ width: 1160, height: 800 });
+  await image.waitFor({ state: "visible" });
+  assert.equal(await badge.isVisible(), false);
+  assert.equal(await image.evaluate((node) => node.naturalWidth), 480);
+});
+
+test("Narrow split editor keeps long code and tables scrollable and the selected chapter visible", async (t) => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 468, height: 650 } });
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  const geometry = await text.locator("#wide-code").evaluate((code) => {
+    const table = code.ownerDocument.getElementById("wide-table");
+    return {
+      codeWidth: code.clientWidth,
+      codeContent: code.scrollWidth,
+      tableWidth: table.clientWidth,
+      frameWidth: code.ownerDocument.documentElement.clientWidth,
+      frameContent: code.ownerDocument.documentElement.scrollWidth,
+    };
+  });
+  assert.ok(geometry.codeContent > geometry.codeWidth);
+  assert.ok(geometry.tableWidth <= geometry.frameWidth);
+  assert.ok(geometry.frameContent <= geometry.frameWidth + 1);
+  await page.locator("#contents-button").click();
+  await page.getByRole("button", { name: "日志细节" }).click();
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  const top = await text.locator("#para-18").evaluate((node) => node.getBoundingClientRect().top);
+  assert.ok(Math.abs(top) < 5, "the nested TOC target is at the top");
+  assert.deepEqual(state.errors, []);
+});
+
+test("Appearance controls remain reachable in a short split editor", async (t) => {
+  const { page } = await browserReader(t, { viewport: { width: 450, height: 182 } });
+  await page.locator("#appearance-button").click();
+  const panel = await page.locator("#appearance").evaluate((node) => ({
+    bottom: node.getBoundingClientRect().bottom, viewport: window.innerHeight,
+    tall: node.scrollHeight > node.clientHeight,
+  }));
+  assert.ok(panel.bottom <= panel.viewport, JSON.stringify(panel));
+  assert.ok(panel.tall);
+  await page.locator("#publisher").uncheck();
+  await page.locator("#reset").click();
+  assert.equal(await page.locator("#publisher").isChecked(), true);
+});
+
+test("Footnotes, return location, whole-book search and chapter keyboard navigation", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  await text.getByRole("link", { name: "术语脚注" }).click();
+  await page.frameLocator("#footnote-content").locator("#wal-note").waitFor();
+  await page.getByRole("button", { name: "Read in chapter" }).click();
+  await text.locator("#wal-note").waitFor();
+  assert.match(await page.locator("#progress").innerText(), /Supplemental section/);
+  await page.locator("#back").click();
+  await text.locator("#start").waitFor();
+
+  await page.locator("#search-button").click();
+  await page.locator("#search-input").fill("定位词");
+  await page.locator("#search-input").press("Enter");
+  await page.locator("#search-results button").click();
+  assert.ok(await text.locator("#para-29").getAttribute("data-spine-highlight") !== null);
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await text.locator("#examples").click();
+  await page.keyboard.press("ArrowLeft");
+  await text.locator("#start").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+test("Footnote previews show the referenced passage, use reader typography and restore keyboard focus", async (t) => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 468, height: 650 } });
+  await page.locator("#appearance-button").click();
+  await page.locator("#theme").selectOption("dark");
+  await page.locator("#font").selectOption("sans");
+  await page.locator("#size").fill("145");
+  await page.locator("#appearance-button").click();
+  const source = text.getByRole("link", { name: "术语脚注" });
+  await source.focus();
+  const origin = await source.evaluate((node) => node.ownerDocument.scrollingElement.scrollTop);
+  await source.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Footnote" });
+  await dialog.waitFor();
+  const preview = page.frameLocator("#footnote-content");
+  await preview.locator("#wal-note").waitFor();
+  assert.match(await preview.locator("body").innerText(), /Write-ahead logging/);
+  assert.equal(await preview.locator("#second-note").count(), 0);
+  const appearance = await preview.locator("#wal-note p").evaluate((node) => ({
+    font: getComputedStyle(node).fontFamily,
+    color: getComputedStyle(node).color,
+    zoom: getComputedStyle(node.ownerDocument.body).zoom,
+  }));
+  assert.match(appearance.font, /system-ui/);
+  assert.equal(appearance.color, "rgb(224, 229, 226)");
+  assert.equal(appearance.zoom, "1.45");
+  await preview.locator("p").click();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(await source.evaluate((node) => node.ownerDocument.activeElement === node));
+  assert.equal(await source.evaluate((node) => node.ownerDocument.scrollingElement.scrollTop), origin);
+
+  await text.getByRole("link", { name: "行内脚注" }).click();
+  await preview.getByText("本章脚注内容。").waitFor();
+  assert.equal(await preview.locator("#inline-note").getAttribute("aria-hidden"), null);
+  assert.equal(state.messages.filter((message) => message.type === "footnote").length, 1);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await text.getByRole("link", { name: "缺失脚注" }).click();
+  await dialog.getByText("No preview is available for this note.").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+test("An opened hidden note stays visible across appearance changes and bookmark jumps", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  await text.getByRole("link", { name: "术语脚注" }).click();
+  await page.frameLocator("#footnote-content").locator("#wal-note").waitFor();
+  await page.getByRole("button", { name: "Read in chapter" }).click();
+  await text.locator("#wal-note").waitFor();
+  await page.getByRole("button", { name: "Appearance" }).click();
+  await page.locator("#theme").selectOption("sepia");
+  await page.getByRole("button", { name: "Appearance" }).click();
+  assert.ok(await text.locator("#wal-note").isVisible());
+  await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  await page.getByRole("button", { name: "Bookmark this position" }).click();
+  await page.getByText("Bookmark saved.", { exact: true }).waitFor();
+  await page.locator("#back").click();
+  await text.locator("#start").waitFor();
+  const mark = page.locator("#bookmarks-list").getByRole("button", { name: /Supplemental section.*术语/ });
+  await mark.click();
+  await text.locator("#wal-note").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+test("A footnote can reference an image directly", async (t) => {
+  const { page, text } = await browserReader(t);
+  await text.getByRole("link", { name: "图像脚注" }).click();
+  const note = page.frameLocator("#footnote-content").getByRole("img", { name: "図の注釈" });
+  await note.waitFor({ timeout: 2000 });
+  assert.equal(await note.evaluate(async (image) => { await image.decode(); return image.naturalWidth; }), 480);
+});
+
+test("Closing a footnote ignores its late response", async (t) => {
+  const { page, text, state } = await browserReader(t, { noteDelay: 300 });
+  await text.getByRole("link", { name: "术语脚注" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await new Promise((resolve) => setTimeout(resolve, 360));
+  assert.equal(await page.getByRole("dialog").isVisible(), false);
+  assert.equal(await page.locator("#footnote-content").isVisible(), false);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Bookmarks keep separate passages, survive a Webview reload, and can be removed", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  await page.getByRole("button", { name: "日志细节" }).click();
+  await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  const add = page.getByRole("button", { name: "Bookmark this position" });
+  await add.click();
+  await page.getByText("Bookmark saved.", { exact: true }).waitFor();
+  await add.click();
+  await page.getByText("This passage is already bookmarked.").waitFor();
+  await text.locator("#para-28").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await add.click();
+  await page.locator("#bookmarks-list li:nth-child(2)").waitFor();
+  assert.equal(state.bookmarks.length, 2);
+
+  await page.reload();
+  await text.locator("#start").waitFor();
+  await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  const list = page.locator("#bookmarks-list");
+  await list.getByRole("button", { name: /Chapter 1.*段落 18/ }).click();
+  const top = await text.locator("#para-18").evaluate((node) => node.getBoundingClientRect().top);
+  assert.ok(Math.abs(top) < 65, "bookmark returns to the same paragraph");
+  await list.getByRole("button", { name: /Remove bookmark.*段落 18/ }).click();
+  await page.getByText("Bookmark removed.", { exact: true }).waitFor();
+  assert.equal(await list.locator("li").count(), 1);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Typography and re-open preserve the paragraph in view, dark mode respects contrast", async (t) => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 1040, height: 690 } });
+  await text.locator("#para-21").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.waitForFunction(() => document.querySelector("#progress").textContent !== "Chapter 1 of 4  ·  0%");
+  await page.locator("#bookmarks-button").click();
+  await page.locator("#add-bookmark").click();
+  await page.getByText("Bookmark saved.", { exact: true }).waitFor();
+  assert.equal(state.bookmarks[0].position.block, Number(await text.locator("#para-21").getAttribute("data-spine-block")));
+  await page.locator("#appearance-button").click();
+  await page.locator("#theme").selectOption("dark");
+  await page.locator("#font").selectOption("sans");
+  await page.locator("#size").fill("145");
+  await page.locator("#spacing").fill("1.95");
+
+  const typography = await text.locator("#para-21").evaluate((node) => ({
+    top: node.getBoundingClientRect().top,
+    color: getComputedStyle(node).color,
+    font: getComputedStyle(node).fontFamily,
+    lineHeight: parseFloat(getComputedStyle(node).lineHeight),
+    zoom: getComputedStyle(node.ownerDocument.body).zoom,
+  }));
+  assert.ok(Math.abs(typography.top) < 65, JSON.stringify(typography));
+  assert.equal(typography.color, "rgb(224, 229, 226)");
+  assert.match(typography.font, /system-ui/);
+  assert.ok(typography.lineHeight > 31);
+  assert.equal(typography.zoom, "1.45");
+  await page.locator("#publisher").uncheck();
+  assert.equal(await text.locator("#intro").evaluate((node) => getComputedStyle(node).fontStyle), "normal");
+
+  await page.reload();
+  await text.locator("#para-21").waitFor();
+  const top = await text.locator("#para-21").evaluate((node) => node.getBoundingClientRect().top);
+  assert.ok(Math.abs(top) < 65, "paragraph restored, top = " + top);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Chapter arrow shortcuts preserve sidebar focus and work in the reading area", async (t) => {
+  const { page, text, state } = await browserReader(t, { delay: 280 });
+  const toc = page.getByRole("button", { name: "恢复示例", exact: true });
+  await toc.press("ArrowRight");
+  assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
+  assert.equal(await toc.evaluate((node) => node === document.activeElement), true);
+  await text.locator("#start").click();
+  await page.keyboard.press("ArrowRight");
+  await text.locator("#examples").waitFor();
+  assert.equal(state.messages.filter((entry) => entry.type === "chapter" && entry.path === paths.second).length, 1);
+});
+
+test("Rapid navigation discards stale chapter responses and fits fixed pages", async (t) => {
+  const { page, text, state } = await browserReader(t, { delay: 450 });
+  await page.locator("#next").click();
+  await page.locator("#next").click();
+  const box = await text.locator("#fixed-heading").evaluate((node) => {
+    const body = node.ownerDocument.body;
+    return { width: body.getBoundingClientRect().width, frame: body.ownerDocument.documentElement.clientWidth };
+  });
+  assert.ok(box.width <= box.frame + 1);
+  await page.locator("#appearance-button").click();
+  assert.equal(await page.locator("#size-label").innerText(), "Page zoom");
+  assert.equal(await page.locator("#font").isDisabled(), true);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.ok(await text.locator("#fixed-heading").isVisible());
+  assert.deepEqual(state.errors, []);
+});
+
+test("Damaged files show a clear error and end the loading state", async (t) => {
+  const { page, state } = await browserReader(t, { error: "invalidBook", chinese: true });
+  await page.getByText("文件已损坏，或无法识别为 EPUB。").waitFor();
+  assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
+  assert.equal(await page.locator("#chapter").isVisible(), false);
+  assert.deepEqual(state.errors, []);
+});

@@ -1,0 +1,524 @@
+import { defaults, errorText, maxBookmarks, position, preferences, type Bookmark, type BookInfo, type FromReader, type Position, type SearchHit, type Target, type ToReader, type TocEntry } from "../model";
+import { Footnotes } from "./footnotes";
+import { Surface } from "./surface";
+import { translate, type Label, type Language } from "./strings";
+
+declare function acquireVsCodeApi(): {
+  postMessage(message: FromReader): void;
+  getState(): { position?: Position; sidebar?: Sidebar } | undefined;
+  setState(state: { position?: Position; sidebar: Sidebar }): void;
+};
+
+type Sidebar = "contents" | "search" | "bookmarks" | "closed";
+type Destination = Target & { position?: Position; hit?: number; focus?: boolean };
+const vscode = acquireVsCodeApi();
+const saved = vscode.getState();
+const language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
+const t = (key: Label) => translate(key, language as Language);
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const frame = byId<HTMLIFrameElement>("chapter");
+const stage = byId("stage");
+const message = byId("message");
+const sidebar = byId("sidebar");
+const contentsButton = byId<HTMLButtonElement>("contents-button");
+const searchButton = byId<HTMLButtonElement>("search-button");
+const bookmarksButton = byId<HTMLButtonElement>("bookmarks-button");
+const addBookmark = byId<HTMLButtonElement>("add-bookmark");
+const bookmarkStatus = byId("bookmarks-status");
+const bookmarkList = byId("bookmarks-list");
+const appearanceButton = byId<HTMLButtonElement>("appearance-button");
+const appearance = byId("appearance");
+const searchInput = byId<HTMLInputElement>("search-input");
+const searchStatus = byId("search-status");
+const searchResults = byId("search-results");
+const prev = byId<HTMLButtonElement>("previous");
+const next = byId<HTMLButtonElement>("next");
+const back = byId<HTMLButtonElement>("back");
+const progress = byId<HTMLProgressElement>("progress-bar");
+const notice = byId("notice");
+const theme = byId<HTMLSelectElement>("theme");
+const font = byId<HTMLSelectElement>("font");
+const size = byId<HTMLInputElement>("size");
+const spacing = byId<HTMLInputElement>("spacing");
+const publisher = byId<HTMLInputElement>("publisher");
+const narrow = matchMedia("(max-width: 750px)");
+
+let surface: Surface;
+let book: BookInfo;
+let prefs = defaults;
+let sidebarMode: Sidebar = saved?.sidebar === "contents" || saved?.sidebar === "search" || saved?.sidebar === "bookmarks" || saved?.sidebar === "closed"
+  ? saved.sidebar
+  : narrow.matches ? "closed" : "contents";
+let display: Target | undefined;
+let requested: Destination | undefined;
+let requestId = 0;
+let searchId = 0;
+let activeSearch = "";
+let searching = false;
+let lastPosition = position(saved?.position);
+let backStack: Position[] = [];
+let delayedSave: ReturnType<typeof setTimeout> | undefined;
+let scrollFrame = 0;
+let lastPost = 0;
+let resyncLayout = false;
+let bookmarks: Bookmark[] = [];
+
+const indices = new Map<string, number>();
+const mainPaths: string[] = [];
+const tocButtons: { target: Target; button: HTMLButtonElement }[] = [];
+const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
+const footnotes = new Footnotes({
+  language,
+  preferences: () => prefs,
+  bookLanguage: () => book?.language,
+  post: (message) => vscode.postMessage(message),
+  follow: followLink,
+});
+
+function state(): void {
+  vscode.setState({ position: lastPosition, sidebar: sidebarMode });
+}
+
+function savePosition(immediate = false): void {
+  if (requested) return;
+  const current = surface.capture();
+  if (!current) return;
+  lastPosition = current;
+  state();
+  const write = () => {
+    clearTimeout(delayedSave);
+    delayedSave = undefined;
+    if (!lastPosition) return;
+    lastPost = performance.now();
+    vscode.postMessage({ type: "position", value: lastPosition });
+  };
+  const delay = 120 - (performance.now() - lastPost);
+  if (immediate || delay <= 0) write();
+  else if (delayedSave === undefined) delayedSave = setTimeout(write, delay);
+}
+
+function status(path: string): string {
+  const index = mainPaths.indexOf(path);
+  if (index < 0) return t("supplemental");
+  return language === "zh-CN" ? "第 " + (index + 1) + " / " + mainPaths.length + " 章" :
+    "Chapter " + (index + 1) + " of " + mainPaths.length;
+}
+
+function updateProgress(): void {
+  if (!display) return;
+  const ordinal = mainPaths.indexOf(display.path);
+  const percent = ordinal >= 0 ? 100 * (ordinal + surface.progress()) / mainPaths.length : undefined;
+  byId("progress").textContent = status(display.path) + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
+  progress.hidden = percent === undefined;
+  progress.value = percent ?? 0;
+}
+
+function scroll(): void {
+  if (requested || scrollFrame) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0;
+    updateProgress();
+    if (!resyncLayout) savePosition();
+  });
+}
+
+function assignToc(entries: TocEntry[], parent: HTMLElement): void {
+  const list = document.createElement("ol");
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    if (entry.target) {
+      const target = entry.target;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = entry.label;
+      button.addEventListener("click", () => navigateFromSidebar(target));
+      tocButtons.push({ target, button });
+      item.append(button);
+    } else {
+      const heading = document.createElement("span");
+      heading.className = "toc-group";
+      heading.textContent = entry.label;
+      item.append(heading);
+    }
+    if (entry.children.length) assignToc(entry.children, item);
+    list.append(item);
+  }
+  parent.append(list);
+}
+
+function updateToc(target: Target): void {
+  const exact = tocButtons.find((row) => row.target.path === target.path && row.target.fragment === target.fragment);
+  const current = exact ?? tocButtons.find((row) => row.target.path === target.path);
+  for (const row of tocButtons) {
+    if (row === current) row.button.setAttribute("aria-current", "location");
+    else row.button.removeAttribute("aria-current");
+  }
+}
+
+function setSidebar(mode: Sidebar): void {
+  sidebarMode = mode;
+  sidebar.hidden = mode === "closed";
+  byId("toc").hidden = mode !== "contents";
+  byId("search-area").hidden = mode !== "search";
+  byId("bookmarks-area").hidden = mode !== "bookmarks";
+  byId("sidebar-heading").textContent = t(mode === "search" ? "searchBook" : mode === "bookmarks" ? "bookmarks" : "contents");
+  for (const [key, button] of Object.entries(sidebarButtons)) button.setAttribute("aria-expanded", String(mode === key));
+  state();
+}
+
+function setAppearance(open: boolean): void {
+  appearance.hidden = !open;
+  appearanceButton.setAttribute("aria-expanded", String(open));
+}
+
+function renderControls(): void {
+  theme.value = prefs.theme;
+  font.value = prefs.font;
+  size.value = String(prefs.size);
+  spacing.value = String(prefs.spacing);
+  publisher.checked = prefs.publisherStyles;
+  byId<HTMLOutputElement>("size-value").value = prefs.size + "%";
+  byId<HTMLOutputElement>("spacing-value").value = prefs.spacing.toFixed(2);
+  document.body.dataset.theme = prefs.theme;
+}
+
+function updateLayoutControls(fixed: boolean): void {
+  byId("size-label").textContent = t(fixed ? "zoom" : "size");
+  for (const field of [font, spacing, publisher]) {
+    field.disabled = fixed;
+    field.title = fixed ? t("fixedTypography") : "";
+  }
+}
+
+function preserveLayout(change: () => void): void {
+  const savedPosition = !requested && (lastPosition ?? surface.capture());
+  resyncLayout = true;
+  change();
+  if (savedPosition) surface.restore(savedPosition);
+  requestAnimationFrame(() => {
+    resyncLayout = false;
+    scroll();
+  });
+}
+
+function updateAppearance(value: unknown): void {
+  prefs = preferences(value);
+  preserveLayout(() => {
+    renderControls();
+    surface.apply(prefs);
+  });
+  vscode.postMessage({ type: "preferences", value: prefs });
+}
+
+function adjacent(direction: number): string | undefined {
+  const path = requested?.path ?? display?.path;
+  const origin = path ? indices.get(path) : undefined;
+  if (origin === undefined) return;
+  for (let index = origin + direction; index >= 0 && index < book.sections.length; index += direction) {
+    const item = book.sections[index]!;
+    if (item.linear) return item.path;
+  }
+}
+
+function updateNavigation(): void {
+  prev.disabled = !adjacent(-1);
+  next.disabled = !adjacent(1);
+  back.hidden = backStack.length === 0;
+  addBookmark.disabled = !display || !!requested || frame.hidden || bookmarks.length >= maxBookmarks;
+}
+
+function loadChapter(destination: Destination, replace = false): void {
+  if (!indices.has(destination.path)) return;
+  footnotes.close(false);
+  if (!requested && display?.path === destination.path && !replace && !frame.hidden) {
+    display = destination;
+    surface.jump(destination);
+    updateToc(destination);
+    updateProgress();
+    savePosition(true);
+    if (destination.focus) surface.focus();
+    return;
+  }
+  if (!requested) savePosition(true);
+  requested = destination;
+  stage.setAttribute("aria-busy", "true");
+  message.textContent = t("chapterLoading");
+  message.hidden = !frame.hidden;
+  updateNavigation();
+  const id = ++requestId;
+  setTimeout(() => {
+    if (requestId === id && requested) message.hidden = false;
+  }, 160);
+  vscode.postMessage({ type: "chapter", path: destination.path, id });
+}
+
+function rememberPosition(): void {
+  const previous = !requested && surface.capture();
+  if (previous) {
+    backStack.push(previous);
+    if (backStack.length > 32) backStack.shift();
+    updateNavigation();
+  }
+}
+
+function followLink(link: Target | string): void {
+  if (typeof link === "string") vscode.postMessage({ type: "external", url: link });
+  else {
+    rememberPosition();
+    loadChapter({ ...link, focus: true });
+  }
+}
+
+function navigateFromSidebar(destination: Destination): void {
+  rememberPosition();
+  if (narrow.matches) setSidebar("closed");
+  loadChapter({ ...destination, focus: narrow.matches });
+}
+
+function navigate(direction: number): boolean {
+  const path = adjacent(direction);
+  if (!path) return false;
+  const focus = document.activeElement === frame;
+  loadChapter({ path, focus });
+  return true;
+}
+
+function key(event: KeyboardEvent): void {
+  if (!book || event.defaultPrevented || event.isComposing || footnotes.open) return;
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+    event.preventDefault();
+    event.stopPropagation();
+    setSidebar("search");
+    searchInput.focus();
+    searchInput.select();
+    return;
+  }
+  if (event.key === "Escape") {
+    if (!appearance.hidden) {
+      setAppearance(false);
+      appearanceButton.focus();
+    } else if (sidebarMode !== "closed") {
+      const button = sidebarButtons[sidebarMode];
+      setSidebar("closed");
+      button.focus();
+    }
+    return;
+  }
+  if (event.currentTarget === document || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || surface.hasSelection()) return;
+  const target = event.target as Element;
+  if (target.closest?.("input, select, textarea") || target.closest?.("pre, table")) return;
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      navigate((event.key === "ArrowRight") !== book.rtl ? 1 : -1)) event.preventDefault();
+}
+
+function showHits(hits: SearchHit[], truncated: boolean, skipped: number): void {
+  searchResults.replaceChildren();
+  const notes: string[] = [];
+  if (!hits.length) notes.push(t("noMatches"));
+  if (truncated) notes.push(t("firstMatches"));
+  if (skipped) notes.push(t("skipped"));
+  searchStatus.textContent = notes.join(" ");
+  searchStatus.hidden = notes.length === 0;
+  for (const hit of hits) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const chapter = document.createElement("small");
+    chapter.textContent = status(hit.path);
+    button.append(chapter, document.createTextNode(hit.excerpt));
+    button.addEventListener("click", () => navigateFromSidebar({ path: hit.path, hit: hit.block }));
+    item.append(button);
+    searchResults.append(item);
+  }
+}
+
+function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "bookmarks" }>["status"]): void {
+  bookmarks = entries;
+  const keepFocus = bookmarkList.contains(document.activeElement);
+  const list = document.createDocumentFragment();
+  for (const bookmark of bookmarks) {
+    const item = document.createElement("li");
+    const jump = document.createElement("button");
+    const remove = document.createElement("button");
+    const chapter = document.createElement("small");
+    chapter.textContent = status(bookmark.position.path);
+    jump.type = remove.type = "button";
+    jump.append(chapter, document.createTextNode(bookmark.label));
+    jump.addEventListener("click", () => navigateFromSidebar({ path: bookmark.position.path, position: bookmark.position }));
+    remove.textContent = "×";
+    remove.title = t("removeBookmark");
+    remove.setAttribute("aria-label", t("removeBookmark") + " · " + (bookmark.label || chapter.textContent));
+    remove.addEventListener("click", () => vscode.postMessage({ type: "removeBookmark", id: bookmark.id }));
+    item.append(jump, remove);
+    list.append(item);
+  }
+  bookmarkList.replaceChildren(list);
+  byId("bookmarks-empty").hidden = bookmarks.length > 0;
+  const label = result === "saved" ? "bookmarkSaved" : result === "removed" ? "bookmarkRemoved" :
+    result === "failed" ? "bookmarkFailed" : bookmarks.length >= maxBookmarks ? "bookmarkLimit" :
+    result === "existing" ? "bookmarkExisting" : undefined;
+  bookmarkStatus.hidden = !label;
+  bookmarkStatus.textContent = label ? t(label) : "";
+  updateNavigation();
+  if (keepFocus) (bookmarkList.querySelector("button") ?? addBookmark).focus();
+}
+
+contentsButton.addEventListener("click", () => setSidebar(sidebarMode === "contents" ? "closed" : "contents"));
+searchButton.addEventListener("click", () => {
+  setSidebar(sidebarMode === "search" ? "closed" : "search");
+  if (sidebarMode === "search") searchInput.focus();
+});
+bookmarksButton.addEventListener("click", () => setSidebar(sidebarMode === "bookmarks" ? "closed" : "bookmarks"));
+addBookmark.addEventListener("click", () => {
+  const saved = !requested && surface.capture();
+  if (saved) vscode.postMessage({ type: "saveBookmark", position: saved, label: surface.bookmarkLabel(saved) });
+});
+appearanceButton.addEventListener("click", () => setAppearance(appearance.hidden));
+document.addEventListener("pointerdown", (event) => {
+  const target = event.target as Node;
+  if (!appearance.contains(target) && !appearanceButton.contains(target)) setAppearance(false);
+}, { passive: true });
+document.addEventListener("keydown", key);
+
+prev.addEventListener("click", () => navigate(-1));
+next.addEventListener("click", () => navigate(1));
+back.addEventListener("click", () => {
+  const target = backStack.pop();
+  if (target) loadChapter({ path: target.path, position: target, focus: true });
+  updateNavigation();
+});
+for (const control of [theme, font, size, spacing, publisher]) {
+  control.addEventListener("input", () => updateAppearance({
+    theme: theme.value, font: font.value, size: size.valueAsNumber, spacing: spacing.valueAsNumber,
+    publisherStyles: publisher.checked,
+  }));
+}
+byId("reset").addEventListener("click", () => updateAppearance(defaults));
+byId<HTMLFormElement>("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = searchInput.value.trim();
+  if (!query) return;
+  activeSearch = query;
+  searching = true;
+  searchStatus.hidden = false;
+  searchStatus.textContent = t("searching");
+  searchResults.replaceChildren();
+  vscode.postMessage({ type: "search", query, id: ++searchId });
+});
+searchInput.addEventListener("input", () => {
+  if (searchInput.value.trim() === activeSearch) return;
+  if (searching) vscode.postMessage({ type: "cancelSearch" });
+  searchId++;
+  searching = false;
+  searchStatus.hidden = true;
+  searchResults.replaceChildren();
+});
+
+window.addEventListener("message", (event: MessageEvent<ToReader>) => {
+  const data = event.data;
+  if (!data || typeof data !== "object") return;
+  switch (data.type) {
+    case "book": {
+      book = data.book;
+      for (const [index, section] of book.sections.entries()) {
+        indices.set(section.path, index);
+        if (section.linear) mainPaths.push(section.path);
+      }
+      const title = byId("book-title");
+      title.textContent = title.title = book.title;
+      const author = byId("book-author");
+      author.textContent = author.title = book.authors.join(", ");
+      for (const button of [...Object.values(sidebarButtons), appearanceButton]) button.disabled = false;
+      if (book.rtl) {
+        document.querySelector(".previous-arrow")!.textContent = "›";
+        document.querySelector(".next-arrow")!.textContent = "‹";
+      }
+      assignToc(book.toc, byId("toc"));
+      showBookmarks(data.bookmarks ?? []);
+      prefs = preferences(data.preferences);
+      renderControls();
+      setSidebar(sidebarMode);
+      let resume = lastPosition;
+      if (!resume || !indices.has(resume.path)) resume = position(data.position);
+      if (resume && !indices.has(resume.path)) resume = undefined;
+      const path = resume?.path ?? mainPaths[0];
+      if (path) loadChapter({ path, position: resume });
+      break;
+    }
+    case "chapter": {
+      if (data.id !== requestId || data.chapter.path !== requested?.path) break;
+      const destination = requested;
+      display = destination;
+      requested = undefined;
+      surface.show(data.chapter, prefs, book.language, destination);
+      updateLayoutControls(Boolean(data.chapter.viewport));
+      stage.setAttribute("aria-busy", "false");
+      message.hidden = true;
+      notice.hidden = data.chapter.omittedImages === 0;
+      notice.title = t("omitted");
+      notice.setAttribute("aria-label", t("omitted"));
+      updateToc(destination);
+      updateProgress();
+      updateNavigation();
+      savePosition(true);
+      if (destination.focus) surface.focus();
+      break;
+    }
+    case "search":
+      if (data.id === searchId) {
+        searching = false;
+        showHits(data.hits, data.truncated, data.skipped);
+      }
+      break;
+    case "footnote":
+      void footnotes.receive(data.id, data.chapter);
+      break;
+    case "bookmarks":
+      showBookmarks(data.bookmarks, data.status);
+      break;
+    case "error": {
+      const detail = errorText[data.code][language === "zh-CN" ? 1 : 0];
+      if (data.code === "search" && data.id === searchId) {
+        searching = false;
+        searchStatus.textContent = detail;
+        searchStatus.hidden = false;
+      } else if (data.id === undefined || (data.code === "chapter" && data.id === requestId)) {
+        if (requested) display = requested;
+        requested = undefined;
+        frame.hidden = true;
+        message.textContent = detail;
+        message.hidden = false;
+        stage.setAttribute("aria-busy", "false");
+        if (display) updateToc(display);
+        if (book) updateNavigation();
+      }
+      break;
+    }
+  }
+});
+
+void Surface.create(frame, language, {
+  scroll,
+  key,
+  dismiss: () => setAppearance(false),
+  link: (link, noteOpener) => {
+    if (noteOpener && typeof link !== "string") footnotes.show(link, noteOpener, surface.chapterAt(link.path));
+    else followLink(link);
+  },
+}).then((created) => {
+  surface = created;
+  const resize = new ResizeObserver(() => {
+    if (book && !frame.hidden) preserveLayout(() => surface.resize());
+  });
+  resize.observe(stage);
+  new MutationObserver(() => {
+    if (book && prefs.theme === "auto") {
+      preserveLayout(() => surface.apply(prefs));
+      footnotes.refreshAppearance();
+    }
+  }).observe(document.body, { attributes: true, attributeFilter: ["class", "data-vscode-theme-id"] });
+  vscode.postMessage({ type: "ready" });
+});
+window.addEventListener("pagehide", () => { if (surface && book) savePosition(true); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && surface && book) savePosition(true); });
