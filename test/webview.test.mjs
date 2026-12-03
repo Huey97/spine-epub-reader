@@ -656,12 +656,12 @@ test("Narrow split editor keeps long code and tables scrollable and the selected
 test("Publisher tables reflow technical column headings without widening a zoomed chapter", async (t) => {
   const entries = testEntries({
     extra: '<table id="parameters" style="display:table"><thead><tr>' +
-      '<th>Key</th><th><code>snapshot_record_identifier</code></th><th><code>transaction_visibility_boundary</code></th>' +
+      '<th>Parameter</th><th><code>snapshot_record_identifier</code></th><th><code>transaction_visibility_boundary</code></th>' +
       '</tr></thead><tbody><tr><td>1</td><td>17</td><td>24</td></tr></tbody></table>',
   });
   const input = await Epub.open(await fixtureBytes(entries), "publisher-table-headings");
   t.after(() => input.dispose());
-  const { page, text } = await browserReader(t, { book: input, viewport: { width: 452, height: 590 } });
+  const { page, text } = await browserReader(t, { book: input, viewport: { width: 478, height: 660 } });
   await page.locator("#appearance-button").click();
   await page.locator("#size").fill("160");
   await page.locator("#appearance-button").click();
@@ -670,6 +670,14 @@ test("Publisher tables reflow technical column headings without widening a zoome
     const root = node.ownerDocument.documentElement;
     return {
       display: getComputedStyle(node).display,
+      pan: node.parentElement.scrollWidth - node.parentElement.clientWidth,
+      parts: [...node.querySelectorAll("th code")].map((code) =>
+        [...code.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => {
+          const range = node.ownerDocument.createRange();
+          range.selectNodeContents(child);
+          return [child.textContent, range.getClientRects().length];
+        })),
+
       frameWidth: root.clientWidth,
       frameContent: root.scrollWidth,
       tableWidth: node.clientWidth,
@@ -678,12 +686,26 @@ test("Publisher tables reflow technical column headings without widening a zoome
     };
   });
   assert.equal(geometry.display, "table");
+  assert.ok(geometry.pan > 0);
+  assert.deepEqual(geometry.parts, [
+    [["snapshot_", 1], ["record_", 1], ["identifier", 1]],
+    [["transaction_", 1], ["visibility_", 1], ["boundary", 1]],
+  ]);
   assert.ok(geometry.frameContent <= geometry.frameWidth + 1);
   assert.ok(geometry.tableContent <= geometry.tableWidth + 1);
   assert.ok(geometry.headingLines.every((count) => count > 1));
   assert.deepEqual(await table.getByRole("columnheader").allTextContents(),
-    ["Key", "snapshot_record_identifier", "transaction_visibility_boundary"]);
+    ["Parameter", "snapshot_record_identifier", "transaction_visibility_boundary"]);
   assert.deepEqual(await table.getByRole("cell").allTextContents(), ["1", "17", "24"]);
+  const copied = await table.locator("th code").first().evaluate((code) => {
+    const range = code.ownerDocument.createRange();
+    range.selectNodeContents(code);
+    const selection = code.ownerDocument.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection.toString();
+  });
+  assert.equal(copied, "snapshot_record_identifier");
 });
 
 test("A narrow sidebar closes from its header or a click on the page", async (t) => {

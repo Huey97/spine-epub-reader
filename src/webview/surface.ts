@@ -42,6 +42,29 @@ const readerOverrides = `
   }
 }
 `;
+function wrapTableIdentifiers(content: DocumentFragment): void {
+  const doc = content.ownerDocument;
+  const tables = new Set<HTMLTableElement>();
+  for (const code of content.querySelectorAll("th :is(code, kbd, samp)")) {
+    const words = doc.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    for (let node = words.nextNode() as Text | null; node; node = words.nextNode() as Text | null) {
+      // Insert opportunities in the markup so copied and searchable text stays identical.
+      const breaks = Array.from(node.data.matchAll(/[\p{L}\p{N}][_.\/-]+(?=[\p{L}\p{N}])/gu));
+      for (const match of breaks.reverse()) {
+        node.splitText(match.index + match[0].length).before(doc.createElement("wbr"));
+      }
+    }
+    const table = code.closest("table");
+    if (table && code.querySelector("wbr")) tables.add(table);
+  }
+  for (const table of tables) {
+    const scroller = doc.createElement("div");
+    scroller.dataset.spineTableScroll = "";
+    table.before(scroller);
+    scroller.append(table);
+  }
+}
+
 const contentStyles = `
 @property ${proseGradientProperty} { syntax: "*"; inherits: false; }
 :root:where(:not([data-spine-fixed])) {
@@ -117,6 +140,10 @@ html, body { margin: 0; }
 :where(:root:not([data-spine-fixed])) :where(th, td) { border: 1px solid var(--spine-rule); padding: .3em .6em; }
 :where(:root:not([data-spine-fixed])) :where(table:has(th :is(code, kbd, samp)) :is(th, td)) { padding-inline: .35em; }
 :where(:root:not([data-spine-fixed])) :where(th:has(:is(code, kbd, samp))) { line-height: 1.32; text-wrap: balance; }
+:where([data-spine-table-scroll]) { max-width: 100%; overflow-x: auto; }
+:where([data-spine-table-scroll] > table) { display: table; }
+:where([data-spine-table-scroll] th:has(wbr)) { text-wrap: wrap; }
+:where([data-spine-table-scroll] th :is(code, kbd, samp):has(wbr)) { overflow-wrap: break-word; }
 :where(:root:not([data-spine-fixed])) :where(pre) { white-space: pre; border: 1px solid var(--spine-rule); border-radius: 4px; padding: .8em 1em; tab-size: 4; }
 :where(:root:not([data-spine-fixed])) :where(code, kbd, samp, pre) { font-family: ${monospace}; font-size: .91em; }
 :where(:root:not([data-spine-fixed])) :where(pre code) { font-size: inherit; }
@@ -357,7 +384,10 @@ export class Surface {
     setContext(this.doc.body, chapter.body);
     const template = this.doc.createElement("template");
     template.innerHTML = chapter.markup;
-    if (!chapter.viewport) spaceMixedText(template.content, chapter.markup);
+    if (!chapter.viewport) {
+      spaceMixedText(template.content, chapter.markup);
+      wrapTableIdentifiers(template.content);
+    }
     for (const element of template.content.querySelectorAll("[src], [srcset], image[href]")) {
       for (const name of ["src", "srcset", "href"]) {
         const value = element.getAttribute(name);
