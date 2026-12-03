@@ -676,6 +676,34 @@ test("Search follows ruby base text across annotations and can find the reading 
   await page.getByText("No matching passages.", { exact: true }).waitFor();
 });
 
+test("Search reports hidden matches and still steps to the next visible result", async (t) => {
+  const entries = testEntries();
+  entries[paths.second] = entries[paths.second].replace("</body>",
+    '<p style="display:none">Calibration threshold</p>' +
+    '<p>See the <span style="visibility:hidden">calibration threshold</span>.</p>' +
+    '<p id="visible-match">The calibration threshold is 20.</p></body>');
+  const hiddenBook = await Epub.open(await fixtureBytes(entries), "hidden-search");
+  t.after(() => hiddenBook.dispose());
+  const { page, text } = await browserReader(t, { book: hiddenBook });
+  await page.locator("#search-button").click();
+  const input = page.locator("#search-input");
+  const status = page.locator("#match-status");
+  await input.fill("calibration threshold");
+  await input.press("Enter");
+  await page.getByText("3 matching passages.", { exact: true }).waitFor();
+  assert.equal(await status.getAttribute("role"), "status");
+  assert.equal(await status.getAttribute("aria-atomic"), "true");
+  for (const index of [0, 1]) {
+    await input.press("Enter");
+    await page.getByText("This match can’t be shown in the current layout.", { exact: true }).waitFor();
+    assert.equal(await page.locator("#search-results button").nth(index).getAttribute("aria-current"), "true");
+  }
+  await input.press("Enter");
+  assert.equal(await status.textContent(), "");
+  assert.equal(await text.locator("#visible-match").evaluate(() =>
+    CSS.highlights.get("spine-search-match")?.values().next().value?.toString()), "calibration threshold");
+});
+
 test("Search shortcuts distinguish the book and workspace, and book matches have a live status", async (t) => {
   const { page, text, state } = await browserReader(t);
   const contents = page.locator("#contents-button");

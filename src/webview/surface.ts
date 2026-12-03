@@ -306,7 +306,7 @@ export class Surface {
     this.sheets.textContent = "";
   }
 
-  show(chapter: Chapter, prefs: Preferences, language: string | undefined, destination: Destination): void {
+  show(chapter: Chapter, prefs: Preferences, language: string | undefined, destination: Destination): boolean {
     this.chapter = chapter;
     this.releaseAssets();
     setContext(this.doc.documentElement, chapter.html, language);
@@ -342,8 +342,8 @@ export class Surface {
 
     this.frame.hidden = false;
     this.apply(prefs);
-    this.jump(destination);
-    if (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined) {
+    const shown = this.jump(destination);
+    if (shown && (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined)) {
       const version = this.layoutVersion;
       const initial = this.scrollPosition;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
@@ -355,6 +355,7 @@ export class Surface {
             (this.clampedPosition && this.maxScroll - this.scrollPosition <= 1))) this.jump(destination);
       });
     }
+    return shown;
   }
 
   private watchImage(image: HTMLImageElement): void {
@@ -556,24 +557,22 @@ export class Surface {
     this.highlightFallback = undefined;
   }
 
-  jump(destination: Destination): void {
+  jump(destination: Destination): boolean {
     this.layoutVersion++;
     this.jumpAnchor = undefined;
     this.clampedPosition = undefined;
     this.clearSearchHighlight();
     if (destination.hit) {
       const target = this.blocks.get(destination.hit.block);
-      if (!target) {
-        this.win.scrollTo(0, 0);
-        return;
-      }
+      if (!target) return false;
       this.reveal(target);
       const ranges = findSearchRanges(target, destination.hit.text);
       const highlights = this.win.CSS.highlights;
-      if (highlights) {
+      if (highlights && ranges.length) {
         for (const range of ranges) {
           const parent = range.startContainer.parentElement;
           if (parent && parent !== target) this.reveal(parent);
+          if (parent && this.win.getComputedStyle(parent).visibility !== "visible") continue;
           const rect = Array.from(range.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
           if (!rect) continue;
           highlights.set(searchHighlight, new this.win.Highlight(...ranges));
@@ -585,9 +584,11 @@ export class Surface {
             }
           }
           this.scrollAlongFlow(this.scrollPosition + this.blockStart(rect) + (this.blockSize(rect) - this.readingViewport) / 2);
-          return;
+          return true;
         }
+        return false;
       }
+      if (!target.getClientRects().length || this.win.getComputedStyle(target).visibility !== "visible") return false;
       this.highlightFallback = target;
       target.setAttribute("data-spine-highlight", "");
       target.scrollIntoView({ block: "center" });
@@ -600,6 +601,7 @@ export class Surface {
       } else this.win.scrollTo(0, 0);
     } else if (destination.position) this.restore(destination.position);
     else this.win.scrollTo(0, 0);
+    return true;
   }
 
   currentSection(fragments: (string | undefined)[]): number {

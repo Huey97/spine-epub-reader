@@ -120,6 +120,7 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
         <button id="retry-chapter" type="button" hidden>${t("retryChapter")}</button>
       </div>
       <iframe id="chapter" title="${t("readingArea")}" sandbox="allow-same-origin" hidden></iframe>
+      <p id="match-status" role="status" aria-atomic="true"></p>
     </main>
   </div>
   <footer class="reading-footer">

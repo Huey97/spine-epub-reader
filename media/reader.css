@@ -208,16 +208,19 @@ button:disabled { opacity: .45; }
 .stage { display: grid; min-width: 0; flex: 1; }
 .stage > * { grid-area: 1 / 1; }
 #chapter { width: 100%; height: 100%; border: 0; display: block; }
-#message {
+#message, #match-status {
   position: relative;
   z-index: 1;
   align-self: start;
   justify-self: center;
   max-width: min(88%, 520px);
-  margin-block-start: clamp(14px, 12vh, 120px);
-  padding: 8px 14px;
   text-align: center;
   overflow-wrap: anywhere;
+}
+#message { margin-block-start: clamp(14px, 12vh, 120px); }
+#match-status { margin: 12px 0 0; pointer-events: none; }
+#message, #match-status:not(:empty) {
+  padding: 8px 14px;
   color: var(--muted);
   background: var(--chrome);
   border: 1px solid var(--rule);

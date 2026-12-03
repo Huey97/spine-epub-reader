@@ -45,6 +45,7 @@ const appearance = byId("appearance");
 const searchInput = byId<HTMLInputElement>("search-input");
 if (typeof saved?.search?.query === "string") searchInput.value = saved.search.query.slice(0, searchInput.maxLength);
 const searchStatus = byId("search-status");
+const matchStatus = byId("match-status");
 const searchResults = byId("search-results");
 const prev = byId<HTMLButtonElement>("previous");
 const next = byId<HTMLButtonElement>("next");
@@ -295,6 +296,7 @@ function preserveLayout(change: () => void): void {
 
 function updateAppearance(value: unknown): void {
   prefs = preferences(value);
+  matchStatus.textContent = "";
   preserveLayout(() => {
     renderControls();
     surface.apply(prefs);
@@ -353,11 +355,12 @@ function updateNavigation(): void {
 function loadChapter(destination: Destination, replace = false): void {
   const key = sectionKey(destination);
   if (!indices.has(key)) return;
+  matchStatus.textContent = "";
   illustrations.close(false);
   footnotes.close(false);
   if (!requested && display && sectionKey(display) === key && !replace && !frame.hidden) {
     display = destination;
-    surface.jump(destination);
+    if (!surface.jump(destination)) matchStatus.textContent = t("matchUnavailable");
     updateToc(destination);
     updateProgress();
     savePosition(true);
@@ -603,6 +606,7 @@ function startSearch(): void {
   restoreSearch = false;
   activeSearch = query;
   searching = true;
+  matchStatus.textContent = "";
   searchStatus.textContent = t("searching");
   searchResults.replaceChildren();
   state();
@@ -636,6 +640,7 @@ function clearSearchIfChanged(): void {
   }
   restoreSearch = false;
   activeSearch = "";
+  matchStatus.textContent = "";
   surface.clearSearchHighlight();
   if (requested?.hit) {
     requested.position = { path: requested.path, block: requested.hit.block, offset: 0, fraction: 0 };
@@ -687,7 +692,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       const destination = requested;
       display = destination;
       requested = undefined;
-      surface.show(data.chapter, prefs, book.language, destination);
+      const shown = surface.show(data.chapter, prefs, book.language, destination);
       previousScrollPosition = surface.scrollPosition;
       lastWheelTurn = destination.wheelDirection === undefined ? undefined :
         { direction: destination.wheelDirection, time: performance.now() };
@@ -697,6 +702,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       });
       updateLayoutControls(Boolean(data.chapter.viewport));
       stage.setAttribute("aria-busy", "false");
+      if (!shown) matchStatus.textContent = t("matchUnavailable");
       message.hidden = true;
       notice.hidden = data.chapter.omittedImages === 0;
       notice.title = t("omitted");

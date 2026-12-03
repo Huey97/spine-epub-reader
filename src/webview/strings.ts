@@ -31,6 +31,7 @@ export const labels = {
   matchCount: ["{count} matching passages.", "找到 {count} 个匹配段落。"],
   firstMatches: ["Showing the first {count} matching passages.", "显示前 {count} 个匹配段落。"],
   skipped: ["Some chapters could not be searched.", "部分章节无法搜索。"],
+  matchUnavailable: ["This match can’t be shown in the current layout.", "当前排版下无法显示这处匹配文字。"],
   appearance: ["Appearance", "排版"],
   theme: ["Theme", "主题"],
   auto: ["Follow VS Code", "跟随 VS Code"],
