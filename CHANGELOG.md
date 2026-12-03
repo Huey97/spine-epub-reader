@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1
+
+- Prepare nearby chapters ahead of the scroll edge and reuse the smaller ones directly from the reader. Keep a single trackpad gesture on the newly opened page.
+- Add visual separation between East Asian text and Latin letters or digits. Copying and searching retain the book’s exact text.
+- Read and resume vertical Japanese EPUBs, pan zoomed fixed pages, and preserve the paragraph inside publisher scroll areas and below sticky headings.
+- Search ruby readings and base text, distinguish repeated printed page labels, and keep keyboard search active in narrow editors.
+- Follow nested footnotes in place. Open the project guide in English, Simplified Chinese, Japanese, Korean, French, or German based on VS Code’s display language.
+
 ## 0.3.0
 
 - Filter long contents lists, follow the active subsection while scrolling, and jump to publisher page labels in EPUB 2 and 3.

@@ -33,10 +33,22 @@
 
 ## Why Spine
 
-- **Under 200 KiB, with chapters prepared as you scroll.** Spine prepares adjacent chapters near the page edge and keeps a small buffer in the reader. In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
+- **Under 200 KiB, with chapters prepared as you scroll.** Spine prepares adjacent chapters near the page edge and keeps a small buffer in the reader.
 - **Built for technical books.** Select and copy the original text. Chinese and Japanese prose gets a small visual gap beside Latin letters and digits. Wide code and tables scroll within the page. Spine supports embedded fonts, searchable ruby readings, vertical Japanese text, and MathML 3 with brackets and separators intact.
 - **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
+
+### Performance on an illustrated book
+
+VS Code 1.106.3 on one Linux x64 host, using the same 74.3 MiB EPUB with 72 illustrated chapters.
+
+| Measured time | Spine 0.5.1 | Spine 0.5.0 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: |
+| Quick Open to first decoded illustration | 347 ms | 354 ms | 2,643 ms |
+| Chapter change to decoded illustration, median of 10 | 100 ms | 117 ms | — |
+| Chapter change to decoded illustration, P95 of 10 | 134 ms | 151 ms | — |
+
+These are single-run measurements for each build, with separate VS Code profiles on the same host. A dash indicates a timing we did not measure. [Test setup and additional results](docs/testing.md#051-性能对照)
 
 ## Install
 
@@ -96,6 +108,14 @@ Books open read-only. Progress, bookmarks, and appearance preferences stay with 
 | renkun EPUB Reader | Quick keyboard access, a bookshelf, and per-reader font controls. | Open EPUBs directly as VS Code editor tabs, keep workspace search available, and use VS Code's high-contrast themes. [renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader) |
 | Book Reader | Highlights, notes, image tools, and read-aloud. | Spine focuses on technical layout and fast in-editor reference work, with progressive search and links to publisher page labels. [Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) |
 | PDF & EPUB Book Reader | A workspace library and Markdown export for annotations and bookmarks. | Spine searches across the EPUB and surfaces matches during the scan. It also copies chapter-grouped bookmarks into Markdown. [PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) |
+
+### Compared with desktop readers
+
+| Reader | What it does well | When Spine fits |
+| --- | --- | --- |
+| calibre | Organizes a book library, offers paged and flowing layouts, highlights, and read-aloud. | Read a technical EPUB side by side with your code, with the same editor workflow and shortcuts. [calibre viewer manual](https://manual.calibre-ebook.com/viewer.html) |
+| Thorium Reader | EPUB accessibility, media overlays, annotations, and library catalogs. | Open a local EPUB as a VS Code tab and keep its place while switching to the terminal or code. [Thorium features](https://www.edrlab.org/software/thorium-reader/) |
+| Foliate | Refined typography, paginated gestures, annotations, and read-aloud. | Stay in the editor and preserve wide tables and code blocks, preview footnotes, and copy chapter-grouped bookmarks. [Foliate](https://github.com/johnfactotum/foliate/releases) |
 
 [Comparison sources, issue reports, and implementation notes](docs/research.md)
 

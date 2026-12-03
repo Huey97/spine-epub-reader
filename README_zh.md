@@ -33,10 +33,22 @@
 
 ## 为什么选 Spine
 
-- **安装包不到 200 KiB，滚动接近页边时预读相邻章节。** 阅读器会短暂缓存体积较小的相邻章节。在同一台 Linux 机器的 VS Code 上打开同一本 74.3 MiB 图文 EPUB，Spine 0.3.0 首图耗时 325 毫秒，Office Viewer 4.2.3 耗时 2,624 毫秒。 [测试条件与数据](docs/testing.md#030-发布验证)
+- **安装包不到 200 KiB，滚动接近页边时预读相邻章节。** 阅读器会短暂缓存体积较小的相邻章节。
 - **照顾技术书排版。** 正文可直接选中和复制，汉字、假名与拉丁字母或数字交界处留出少许间距。宽代码和表格可在页内横向滚动。支持嵌入字体、注音搜索、日文竖排和 MathML 3，并保留公式的括号与分隔符。
 - **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，结果随章节处理陆续出现。打开结果时，正文会高亮匹配文字。可按印刷页码跳转、就地查脚注并返回原段落。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
 - **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
+
+### 图文样书性能
+
+同一台 Linux x64 主机，VS Code 1.106.3，使用同一本 74.3 MiB、共 72 章的图文 EPUB。
+
+| 实测耗时 | Spine 0.5.1 | Spine 0.5.0 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: |
+| 从 Quick Open 打开到首图解码完成 | 347 ms | 354 ms | 2,643 ms |
+| 切章到插图解码完成，10 次中位数 | 100 ms | 117 ms | — |
+| 切章到插图解码完成，10 次 P95 | 134 ms | 151 ms | — |
+
+每个版本各测一轮，使用独立的 VS Code 配置。横线表示该项未测。 [测试条件与其他数据](docs/testing.md#051-性能对照)
 
 ## 安装
 
@@ -82,7 +94,7 @@
 
 Spine 先读取书籍索引，再按需加载章节和资源。支持不超过 **160 MiB** 的**无 DRM EPUB 2 和 EPUB 3**，可按章滚动，基础单页固定版式可缩放。分页、固定双页版式、音视频和媒体叠加超出当前版本的范围。
 
-Spine 会在接近页面边缘时准备相邻章节。向上滚过页首时，会接续到上一页末尾。章节加载失败时可在阅读区重试，也可继续阅读下一页。
+Spine 会在接近页面边缘时准备相邻章节，触控板一段惯性滚动停在新打开的一页。向上滚过页首时，会接续到上一页末尾。章节加载失败时可在阅读区重试，也可继续阅读下一页。
 
 EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩展宿主保存在本地。扩展会阻止书内脚本和远程嵌入资源，点击外部 HTTP 或 HTTPS 链接会在浏览器打开。扩展没有遥测。
 
@@ -96,6 +108,14 @@ EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩
 | renkun EPUB Reader | 快捷键进入阅读器，提供书架与字体设置。 | EPUB 可直接作为 VS Code 编辑器标签打开，保留工作区搜索快捷键，并适配 VS Code 高对比度主题。 [renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader) |
 | Book Reader | 高亮、笔记、图片工具和朗读。 | Spine 侧重技术书排版和编辑器内查阅，支持逐步显示全书搜索结果及按印刷页码跳转。 [Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) |
 | PDF & EPUB Book Reader | 工作区书库，将标注和书签导出为 Markdown。 | Spine 可以在扫描全书时显示匹配结果，也能按章节把书签复制为 Markdown。 [PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) |
+
+### 与独立桌面阅读器对照
+
+| 阅读器 | 擅长的场景 | Spine 适合的场景 |
+| --- | --- | --- |
+| calibre | 管理书库、分页与滚动模式、高亮和朗读。 | 把技术 EPUB 和代码并排放在 VS Code 里，沿用编辑器的操作和快捷键。 [calibre 阅读器文档](https://manual.calibre-ebook.com/viewer.html) |
+| Thorium Reader | EPUB 无障碍、媒体叠加、批注和目录服务。 | 把本地 EPUB 直接作为 VS Code 标签打开，切去终端或代码后还能回到刚才的段落。 [Thorium 功能](https://www.edrlab.org/software/thorium-reader/) |
+| Foliate | 专注排版、手势翻页、标注和朗读。 | 在编辑器内阅读技术书，保留长代码和表格，就地看脚注或按章节复制书签。 [Foliate](https://github.com/johnfactotum/foliate/releases) |
 
 [查看功能来源、公开问题与实现记录](docs/research.md)
 
