@@ -509,19 +509,30 @@ test("A narrow split can inspect a linked raster figure without moving its readi
 });
 
 test("Narrow split editor keeps long code and tables scrollable and the selected chapter visible", async (t) => {
-  const { page, text, state } = await browserReader(t, { viewport: { width: 468, height: 650 } });
+  const { page, text, state } = await browserReader(t, { viewport: { width: 402, height: 650 } });
   assert.equal(await page.locator("#sidebar").isVisible(), false);
+  await page.locator("#appearance-button").click();
+  await page.locator("#size").fill("150");
+  await page.locator("#appearance-button").click();
   const geometry = await text.locator("#wide-code").evaluate((code) => {
     const table = code.ownerDocument.getElementById("wide-table");
     return {
       codeWidth: code.clientWidth,
       codeContent: code.scrollWidth,
       tableWidth: table.clientWidth,
+      tableContent: table.scrollWidth,
+      headingLines: [...table.querySelectorAll("th")].map((heading) => {
+        const range = heading.ownerDocument.createRange();
+        range.selectNodeContents(heading);
+        return range.getClientRects().length;
+      }),
       frameWidth: code.ownerDocument.documentElement.clientWidth,
       frameContent: code.ownerDocument.documentElement.scrollWidth,
     };
   });
   assert.ok(geometry.codeContent > geometry.codeWidth);
+  assert.deepEqual(geometry.headingLines, [1, 1, 1]);
+  assert.ok(geometry.tableContent > geometry.tableWidth);
   assert.ok(geometry.tableWidth <= geometry.frameWidth);
   assert.ok(geometry.frameContent <= geometry.frameWidth + 1);
   await page.locator("#contents-button").click();

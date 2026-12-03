@@ -90,6 +90,7 @@ html, body { margin: 0; }
 :where(:root:not([data-spine-fixed])) :where(figcaption) { font-size: .9em; }
 :where(:root:not([data-spine-fixed])) :where(pre, table) { max-width: 100% !important; overflow: auto; }
 :where(:root:not([data-spine-fixed])) :where(table) { display: block; border-collapse: collapse; }
+:where(:root:not([data-spine-fixed])) :where(th) { overflow-wrap: normal; }
 :where(:root:not([data-spine-fixed])) :where(th, td) { border: 1px solid var(--spine-rule); padding: .3em .6em; }
 :where(:root:not([data-spine-fixed])) :where(pre) { white-space: pre; border: 1px solid var(--spine-rule); border-radius: 4px; padding: .8em 1em; tab-size: 4; }
 :where(:root:not([data-spine-fixed])) :where(code, kbd, samp, pre) { font-family: ${monospace}; font-size: .91em; }
