@@ -158,6 +158,9 @@ button:disabled { opacity: .45; }
 }
 @media (max-height: 210px) {
   .footnote-dialog:modal { max-height: calc(100% - 8px); }
+  .footnote-dialog > :is(header, footer) { padding-block: 2px; }
+  .footnote-dialog button { min-height: 28px; padding-block: 2px; }
+  .footnote-dialog button:focus-visible { outline-offset: 0; }
 }
 .illustration-dialog {
   width: min(760px, calc(100% - 16px));
