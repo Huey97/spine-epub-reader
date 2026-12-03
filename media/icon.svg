@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Lifted Page</title>
+  <rect x="2" y="2" width="124" height="124" rx="25" fill="#FBFAF6"/>
+  <g fill="#191919" stroke="#191919" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M15 43Q24 38 32 36L21 62
+             Q48 68 61 94Q69 61 85 41Q99 33 113 35
+             V93Q88 90 63 105Q40 91 15 93Z"/>
+    <path d="M32 54Q40 31 53 17Q67 18 76 32
+             Q63 53 60 76Q47 61 32 54Z"/>
+  </g>
+</svg>

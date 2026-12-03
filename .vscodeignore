@@ -10,6 +10,8 @@ dist/test/**
 release/**
 .test-data/**
 .vscode-test/**
+spine-icon-options/**
+media/icon.svg
 docs/reader-demo.webp
 docs/reader.png
 docs/reader-dark.webp

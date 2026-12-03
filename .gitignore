@@ -3,4 +3,5 @@ dist/
 release/
 .test-data/
 .vscode-test/
+/spine-icon-options/
 *.vsix

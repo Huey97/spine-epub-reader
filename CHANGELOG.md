@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- Introduce a black turning-page icon on a warm white field.
+- Keep reading position as the chapter resizes and jump to the start when following a chapter-start link.
+- Apply the selected reading font to inline prose styled by the publisher, and display right-to-left book titles and author names in their own direction.
+- Keep zoomed footnote previews readable and scrollable in short editor splits.
+
 ## 0.5.1
 
 - Prepare nearby chapters ahead of the scroll edge and reuse the smaller ones directly from the reader. Keep a single trackpad gesture on the newly opened page.

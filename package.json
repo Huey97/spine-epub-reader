@@ -2,7 +2,7 @@
   "name": "spine-epub-reader",
   "displayName": "Spine EPUB Reader",
   "description": "%extension.description%",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "spine-local",
   "license": "MIT",
   "repository": {
