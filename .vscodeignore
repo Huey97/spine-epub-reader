@@ -9,3 +9,5 @@ dist/test/**
 release/**
 .test-data/**
 .vscode-test/**
+docs/reader-demo.webp
+docs/reader.png

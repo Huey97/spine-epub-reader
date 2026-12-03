@@ -56,3 +56,7 @@ Spine 首版采用按章滚动。它索引 ZIP、读取 OPF 和目录，再从�
 | 书签和插图能否在编辑器内复用 | PDF & EPUB Book Reader 提供 Markdown 导出。Book Reader 提供图片查看，Thorium 支持键盘缩放。 [Markdown 导出](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) · [图片查看](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) · [Thorium 变更记录](https://github.com/edrlab/thorium-reader/blob/develop/changelogs/CHANGELOG-v2.3.0.md) | 书签以阅读顺序分章复制。位图可在窄分屏放大，保留图注、原图链接和关闭后的阅读位置。 |
 | 技术 EPUB 能否保留原意 | MathML 3 定义公式括号和分隔符。EPUB 阅读系统规范规定重复线性章节的跳转与阅读位置。 [MathML 3](https://www.w3.org/TR/MathML3/chapter3.html#presm.mfenced) · [EPUB spine](https://www.w3.org/TR/epub-rs-33/#sec-spine) | 验证区间与函数公式、重复章节的独立书签与续读，以及出版商链接到首次线性章节。 |
 | 大目录与窄分屏 | Chromium 的性能指南建议在用户需要时创建初始不可见的 DOM。 [Chrome 性能指南](https://web.dev/articles/dom-size-and-interactivity#consider_an_additive_approach) | 目录收起时先请求正文。首次打开目录时构建目录和页码控件。生成样书覆盖 4,000 条目录和重开后的当前小节。 |
+
+## README 演示排版
+
+Readium CSS 按所选字体估算适合阅读的行长，Foliate 也控制每列的正文宽度。演示采用单列正文、正常字距和留白，在真实 VS Code 的 Light Modern 主题中录制。书页保留乳白色，搜索、脚注和书签均使用扩展的实际界面。 [Readium CSS](https://blog.readium.org/release-note-readium-css-v2/) · [Foliate 排版](https://github.com/johnfactotum/foliate-js#the-paginator) · [VS Code 主题](https://code.visualstudio.com/updates/v1_78#_new-default-color-themes)

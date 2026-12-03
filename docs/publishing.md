@@ -15,7 +15,7 @@ npm run package
 
 上述脚本根据 `package.json` 的 `repository` 将 README 的 Markdown 相对链接转换为仓库链接。README 的 HTML 图片和跨语言导航使用公开 HTTPS 地址，安装 VSIX 后也可在 VS Code 的扩展详情页加载演示。
 
-VSIX 包内有阅读器、元数据、双语 README、截图、图标、许可证和第三方声明。用干净的 VS Code 用户配置安装最终 VSIX，并检查扩展 ID、版本、详情页图片和 EPUB 的默认编辑器设置。
+VSIX 包内有阅读器、元数据、双语 README、图标、许可证和第三方声明。README 的动图和静态图由 GitHub 提供。用干净的 VS Code 用户配置安装最终 VSIX，并检查扩展 ID、版本、详情页图片和 EPUB 的默认编辑器设置。
 
 ## 上传
 
