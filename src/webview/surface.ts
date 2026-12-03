@@ -193,7 +193,8 @@ export class Surface {
   private chapter?: Chapter;
   private prefs?: Preferences;
   private highlightFallback?: HTMLElement;
-  private jumpAnchor?: { fragment: string; top: number };
+  private jumpAnchor?: { fragment: string; position: number };
+  private horizontalFlow: -1 | 0 | 1 = 0;
   private clampedPosition?: Position;
   private layoutVersion = 0;
 
@@ -205,10 +206,21 @@ export class Surface {
     if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
     const wheel = calls.wheel;
     if (wheel) this.doc.addEventListener("wheel", (event) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      const direction = event.deltaY < 0 ? -1 : 1;
-      if (wheel(direction, this.canTurnAtEdge(event.target, direction))) event.preventDefault();
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const horizontalWheel = Math.abs(event.deltaX) >= Math.abs(event.deltaY);
+      if (horizontalWheel && !this.horizontalFlow) return;
+      const delta = horizontalWheel ? event.deltaX * this.horizontalFlow : event.deltaY;
+      if (!delta) return;
+      const direction = delta < 0 ? -1 : 1;
+      const nested = this.horizontalFlow && !horizontalWheel && this.canScrollInside(event.target, direction, false);
+      if (wheel(direction, !nested && this.canTurnAtEdge(event.target, direction))) {
+        event.preventDefault();
+      } else if (!nested && !horizontalWheel && this.horizontalFlow && !this.hasSelection() && !this.canScrollInside(event.target, direction)) {
+        const step = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.readingViewport :
+          event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+        this.scrollAlongFlow(this.scrollPosition + delta * step);
+        event.preventDefault();
+      }
     }, { passive: false });
     this.doc.addEventListener("toggle", (event) => {
       if ((event.target as Element).localName === "details" && this.chapter) {
@@ -333,14 +345,14 @@ export class Surface {
     this.jump(destination);
     if (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined) {
       const version = this.layoutVersion;
-      const initial = this.scrollTop;
+      const initial = this.scrollPosition;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
       const images = Array.from(this.doc.images, (image) => image.decode().catch(() => undefined));
       const settle = Promise.all([visibleFonts, ...images]);
       const timeout = new Promise((resolve) => setTimeout(resolve, 800));
       void Promise.race([settle, timeout]).then(() => {
-        if (this.layoutVersion === version && (Math.abs(this.scrollTop - initial) < 2 ||
-            (this.clampedPosition && this.maxScroll - this.scrollTop <= 1))) this.jump(destination);
+        if (this.layoutVersion === version && (Math.abs(this.scrollPosition - initial) < 2 ||
+            (this.clampedPosition && this.maxScroll - this.scrollPosition <= 1))) this.jump(destination);
       });
     }
   }
@@ -510,13 +522,13 @@ export class Surface {
   }
 
   private refreshMarkers(): void {
-    const visible: { element: HTMLElement; top: number }[] = [];
+    const visible: { element: HTMLElement; start: number }[] = [];
     for (const element of this.blocks.values()) {
       const rect = element.getBoundingClientRect();
-      if (rect.height > 0) visible.push({ element, top: rect.top });
+      if (this.blockSize(rect) > 0) visible.push({ element, start: this.blockStart(rect) });
     }
     // Publisher styles can change visual order. Measure once and keep scroll capture logarithmic.
-    this.markers = visible.sort((first, second) => first.top - second.top).map(({ element }) => element);
+    this.markers = visible.sort((first, second) => first.start - second.start).map(({ element }) => element);
   }
 
   resize(): void {
@@ -530,6 +542,10 @@ export class Surface {
       root.style.setProperty("--spine-height", viewport.height + "px");
     }
     root.style.setProperty("--spine-zoom", String(Math.max(.02, zoom)));
+    // The body can supply the viewport's writing mode even when html computes to horizontal-tb.
+    const rootMode = this.win.getComputedStyle(root).writingMode;
+    const mode = rootMode === "horizontal-tb" ? this.win.getComputedStyle(this.doc.body).writingMode : rootMode;
+    this.horizontalFlow = viewport || mode === "horizontal-tb" ? 0 : mode.endsWith("-rl") ? -1 : 1;
     this.refreshMarkers();
   }
 
@@ -568,7 +584,7 @@ export class Surface {
               overflow.scrollBy({ left: rect.left - bounds.left - bounds.width / 2 });
             }
           }
-          this.win.scrollBy({ top: rect.top + (rect.height - this.win.innerHeight) / 2 });
+          this.scrollAlongFlow(this.scrollPosition + this.blockStart(rect) + (this.blockSize(rect) - this.readingViewport) / 2);
           return;
         }
       }
@@ -580,31 +596,31 @@ export class Surface {
       if (target) {
         this.reveal(target);
         target.scrollIntoView({ block: "start" });
-        if (target.getClientRects().length) this.jumpAnchor = { fragment: destination.fragment, top: this.scrollTop };
+        if (target.getClientRects().length) this.jumpAnchor = { fragment: destination.fragment, position: this.scrollPosition };
       } else this.win.scrollTo(0, 0);
     } else if (destination.position) this.restore(destination.position);
     else this.win.scrollTo(0, 0);
   }
 
   currentSection(fragments: (string | undefined)[]): number {
-    const scrollTop = this.scrollTop;
-    if (this.jumpAnchor && Math.abs(scrollTop - this.jumpAnchor.top) > 1) this.jumpAnchor = undefined;
+    const current = this.scrollPosition;
+    if (this.jumpAnchor && Math.abs(current - this.jumpAnchor.position) > 1) this.jumpAnchor = undefined;
     if (this.jumpAnchor) {
       const explicit = fragments.indexOf(this.jumpAnchor.fragment);
       if (explicit !== -1) return explicit;
     }
-    const bottom = scrollTop > 0 && this.maxScroll - scrollTop <= 1;
-    const boundary = bottom ? this.doc.documentElement.clientHeight : 12;
+    const atEnd = current > 0 && this.maxScroll - current <= 1;
+    const boundary = atEnd ? this.readingViewport : 12;
     let closest = fragments.indexOf(undefined);
-    let closestTop = -Infinity;
+    let closestStart = -Infinity;
     for (const [index, fragment] of fragments.entries()) {
       if (!fragment) continue;
       const anchor = this.doc.getElementById(fragment);
       if (!anchor?.getClientRects().length) continue;
-      const top = anchor.getBoundingClientRect().top;
-      if (top <= boundary && top > closestTop) {
+      const start = this.blockStart(anchor.getBoundingClientRect());
+      if (start <= boundary && start > closestStart) {
         closest = index;
-        closestTop = top;
+        closestStart = start;
       }
     }
     return Math.max(0, closest);
@@ -635,61 +651,103 @@ export class Surface {
     return (text?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   }
 
-  get scrollTop(): number { return this.doc.scrollingElement?.scrollTop ?? 0; }
-
-  private distanceToEdge(direction: -1 | 1): number {
-    return direction < 0 ? this.scrollTop : this.maxScroll - this.scrollTop;
+  get scrollPosition(): number {
+    const scrolling = this.doc.scrollingElement;
+    if (!scrolling) return 0;
+    return this.horizontalFlow ? this.horizontalFlow * scrolling.scrollLeft : scrolling.scrollTop;
   }
 
-  nearEdge(direction: -1 | 1): boolean {
-    return this.distanceToEdge(direction) <= this.doc.documentElement.clientHeight;
-  }
-
-  canTurnAtEdge(target: EventTarget | null, direction: -1 | 1): boolean {
-    return this.distanceToEdge(direction) <= 2 && !this.hasSelection() && !this.canScrollInside(target, direction);
-  }
-
-  private canScrollInside(target: EventTarget | null, direction: -1 | 1): boolean {
-    if (!(target instanceof this.win.Element)) return false;
-    if (target.closest("input, select, textarea, [contenteditable]")) return true;
-    for (let element: Element | null = target; element && element !== this.doc.body; element = element.parentElement) {
-      const bottom = element.scrollHeight - element.clientHeight;
-      if (bottom <= 2) continue;
-      const style = this.win.getComputedStyle(element);
-      if (!/^(auto|scroll|overlay)$/.test(style.overflowY)) continue;
-      const distance = direction < 0 ? element.scrollTop : bottom - element.scrollTop;
-      if (distance > 2 || style.overscrollBehaviorY !== "auto") return true;
-    }
-    return false;
+  private get readingViewport(): number {
+    const root = this.doc.documentElement;
+    return this.horizontalFlow ? root.clientWidth : root.clientHeight;
   }
 
   private get maxScroll(): number {
     const scrolling = this.doc.scrollingElement;
-    return scrolling ? Math.max(0, scrolling.scrollHeight - scrolling.clientHeight) : 0;
+    if (!scrolling) return 0;
+    const extent = this.horizontalFlow ? scrolling.scrollWidth : scrolling.scrollHeight;
+    return Math.max(0, extent - this.readingViewport);
+  }
+
+  private blockStart(rect: DOMRect): number {
+    if (this.horizontalFlow === -1) return this.readingViewport - rect.right;
+    return this.horizontalFlow ? rect.left : rect.top;
+  }
+
+  private blockSize(rect: DOMRect): number {
+    return this.horizontalFlow ? rect.width : rect.height;
+  }
+
+  private scrollAlongFlow(position: number, resetInline = false): void {
+    const offset = Math.max(0, position);
+    this.win.scrollTo(this.horizontalFlow
+      ? { left: offset * this.horizontalFlow, top: resetInline ? 0 : undefined, behavior: "instant" }
+      : { top: offset, left: resetInline ? 0 : undefined, behavior: "instant" });
+  }
+
+  private distanceToEdge(direction: -1 | 1): number {
+    return direction < 0 ? this.scrollPosition : this.maxScroll - this.scrollPosition;
+  }
+
+  nearEdge(direction: -1 | 1): boolean {
+    return this.distanceToEdge(direction) <= this.readingViewport;
+  }
+
+  canTurnAtEdge(target: EventTarget | null, direction: -1 | 1): boolean {
+    return this.distanceToEdge(direction) <= 2 && !this.hasSelection() &&
+      !this.canScrollInside(target, direction) && (!this.horizontalFlow || !this.canScrollInside(target, direction, false));
+  }
+
+  scrollVerticalText(target: EventTarget | null, direction: -1 | 1, toEdge = false): boolean {
+    if (!this.horizontalFlow || this.hasSelection() ||
+        this.canScrollInside(target, direction) || this.canScrollInside(target, direction, false)) return false;
+    const position = toEdge ? (direction < 0 ? 0 : this.maxScroll) :
+      this.scrollPosition + direction * this.readingViewport * .9;
+    this.scrollAlongFlow(position);
+    return true;
+  }
+
+  private canScrollInside(target: EventTarget | null, direction: -1 | 1, horizontal = Boolean(this.horizontalFlow)): boolean {
+    if (!(target instanceof this.win.Element)) return false;
+    if (target.closest("input, select, textarea, [contenteditable]")) return true;
+    for (let element: Element | null = target; element && element !== this.doc.body; element = element.parentElement) {
+      const extent = horizontal ? element.scrollWidth - element.clientWidth : element.scrollHeight - element.clientHeight;
+      if (extent <= 2) continue;
+      const style = this.win.getComputedStyle(element);
+      if (!/^(auto|scroll|overlay)$/.test(horizontal ? style.overflowX : style.overflowY)) continue;
+      const reversed = horizontal && (style.writingMode.endsWith("-rl") ||
+        (style.writingMode === "horizontal-tb" && style.direction === "rtl"));
+      const offset = horizontal ? Math.abs(element.scrollLeft) : element.scrollTop;
+      const forward = direction * (horizontal ? this.horizontalFlow : 1) * (reversed ? -1 : 1) > 0;
+      const distance = forward ? extent - offset : offset;
+      if (distance > 2 || (horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY) !== "auto") return true;
+    }
+    return false;
   }
 
   capture(): Position | undefined {
     if (!this.chapter || this.frame.hidden) return;
-    const y = this.scrollTop;
+    const current = this.scrollPosition;
     const max = this.maxScroll;
-    if (this.clampedPosition && max - y <= 1) return { ...this.clampedPosition };
+    if (this.clampedPosition && max - current <= 1) return { ...this.clampedPosition };
     this.clampedPosition = undefined;
-    const fraction = max > 0 ? Math.min(1, Math.max(0, y / max)) : 1;
+    const fraction = max > 0 ? Math.min(1, Math.max(0, current / max)) : 1;
     let low = 0;
     let high = this.markers.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (this.markers[middle]!.getBoundingClientRect().top <= 12) low = middle + 1;
+      if (this.blockStart(this.markers[middle]!.getBoundingClientRect()) <= 12) low = middle + 1;
       else high = middle;
     }
     const marker = this.markers[Math.max(0, low - 1)];
     const rect = marker?.getBoundingClientRect();
-    const offset = rect && rect.height > 0 ? Math.max(0, Math.min(1, (12 - rect.top) / rect.height)) : 0;
+    const size = rect ? this.blockSize(rect) : 0;
+    const offset = rect && size > 0 ? Math.max(0, Math.min(1, (12 - this.blockStart(rect)) / size)) : 0;
     return {
       path: this.chapter.path,
-      block: rect?.height && (y > 1 || marker?.closest("[data-spine-revealed]")) ? Number(marker!.dataset.spineBlock) : undefined,
+      block: size && (current > 1 || marker?.closest("[data-spine-revealed]")) ? Number(marker!.dataset.spineBlock) : undefined,
       offset,
-      fraction: y <= 1 ? 0 : fraction,
+      fraction: current <= 1 ? 0 : fraction,
     };
   }
 
@@ -698,16 +756,17 @@ export class Surface {
     const marker = saved.block === undefined ? undefined : this.blocks.get(saved.block);
     if (marker) this.reveal(marker);
     const rect = marker?.getBoundingClientRect();
-    const top = rect?.height
-      ? this.scrollTop + rect.top + saved.offset * rect.height - 12
+    const size = rect ? this.blockSize(rect) : 0;
+    const target = rect && size > 0
+      ? this.scrollPosition + this.blockStart(rect) + saved.offset * size - 12
       : this.maxScroll * saved.fraction;
-    this.win.scrollTo({ left: 0, top: Math.max(0, top), behavior: "instant" });
-    // Keep the passage when the viewport reaches the chapter end before the anchor reaches the top.
-    this.clampedPosition = rect?.height && top - this.scrollTop > 1 ? saved : undefined;
+    this.scrollAlongFlow(target, true);
+    // Keep the passage when the viewport reaches the chapter end before the anchor reaches the start.
+    this.clampedPosition = size && target - this.scrollPosition > 1 ? saved : undefined;
   }
 
   progress(): number {
-    return this.maxScroll > 0 ? Math.min(1, Math.max(0, this.scrollTop / this.maxScroll)) : 1;
+    return this.maxScroll > 0 ? Math.min(1, Math.max(0, this.scrollPosition / this.maxScroll)) : 1;
   }
 
   hasSelection(): boolean {

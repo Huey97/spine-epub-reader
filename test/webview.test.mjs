@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { Epub } from "../dist/test/epub/index.mjs";
 import { viewHtml } from "../dist/test/webview/html.mjs";
-import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries } from "./fixtures.mjs";
+import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, xhtml } from "./fixtures.mjs";
 
 let browser, server, origin, book, contrastBook;
 const css = await readFile(new URL("../media/reader.css", import.meta.url));
@@ -1229,6 +1229,61 @@ test("Page and Space keys scroll within chapters and cross edges once per press 
   assert.deepEqual(chapterRequests(), [paths.first, paths.second, paths.first, paths.second, paths.first]);
   assert.deepEqual(state.errors, []);
 });
+
+for (const [selector, flow, sign] of [["html", "vertical-rl", -1], ["body", "vertical-lr", 1]]) {
+  test(`Vertical text follows the ${selector} ${flow} reading direction and restores its paragraph`, async (t) => {
+    const entries = testEntries({ rtl: sign < 0 });
+    entries["OPS/book.opf"] = entries["OPS/book.opf"].replace("zh-CN", "ja");
+    const paragraphs = Array.from({ length: 36 }, (_, index) =>
+      `<p>第${index + 1}段。これは縦書きの電子書籍の本文です。順番に最後の段落まで読みます。</p>`).join("");
+    entries[paths.first] = xhtml('<h1 id="start">はじめに</h1>' + paragraphs,
+      `<style>${selector} { writing-mode: ${flow} } body { height: 75vh }</style>`).replace("zh-CN", "ja");
+    const verticalBook = await Epub.open(await fixtureBytes(entries), "vertical-text");
+    t.after(() => verticalBook.dispose());
+    const { page, text, state } = await browserReader(t, { book: verticalBook, viewport: { width: 630, height: 710 } });
+    const chapterRequests = () => state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path);
+    const readOffset = (value) => value.locator("html").evaluate((node, axis) => axis * node.ownerDocument.defaultView.scrollX, sign);
+    const waitAtEnd = () => page.waitForFunction((axis) => {
+      const doc = document.querySelector("#chapter").contentDocument;
+      return doc.scrollingElement.scrollWidth - doc.scrollingElement.clientWidth - axis * doc.defaultView.scrollX <= 2;
+    }, sign);
+
+    await text.locator("#start").click();
+    const bounds = await page.locator("#chapter").boundingBox();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.wheel(0, 440);
+    await page.waitForFunction((axis) => axis * document.querySelector("#chapter").contentWindow.scrollX > 0, sign);
+    assert.deepEqual(chapterRequests(), [paths.first]);
+
+    const afterWheel = await readOffset(text);
+    await page.keyboard.press("Space");
+    assert.ok(await readOffset(text) > afterWheel);
+    await page.waitForFunction(() => {
+      const position = JSON.parse(sessionStorage.getItem("spine-test-state"))?.position;
+      return position?.block !== undefined && position.fraction > .2;
+    });
+    assert.ok(Number(await page.locator("#progress-bar").getAttribute("value")) > 0);
+    const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem("spine-test-state")).position);
+    const restored = await browserReader(t, { book: verticalBook, position: saved, viewport: { width: 570, height: 620 } });
+    const passage = restored.text.locator(`[data-spine-block="${saved.block}"]`);
+    const distance = await passage.evaluate((node, { axis, offset }) => {
+      const rect = node.getBoundingClientRect();
+      const start = axis < 0 ? node.ownerDocument.documentElement.clientWidth - rect.right : rect.left;
+      return Math.abs(start + rect.width * offset - 12);
+    }, { axis: sign, offset: saved.offset });
+    assert.ok(distance < 3, "saved passage remained aligned to the reading edge");
+
+    await page.keyboard.press("End");
+    await waitAtEnd();
+    await page.mouse.wheel(0, 120);
+    await text.locator("#examples").waitFor();
+    await page.keyboard.press("PageUp");
+    await text.locator("#start").waitFor();
+    await waitAtEnd();
+    assert.deepEqual(chapterRequests(), [paths.first, paths.second, paths.first]);
+    assert.deepEqual(state.errors, []);
+  });
+}
 
 test("Keyboard chapter turns respect focused controls, nested scroll areas, and selected text", async (t) => {
   const entries = testEntries({ extra: '<p id="edge-text">Select this text</p>' +

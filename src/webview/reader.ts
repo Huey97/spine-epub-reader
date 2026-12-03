@@ -77,7 +77,7 @@ let lastPosition = position(saved?.position);
 let backStack: Position[] = [];
 let delayedSave: ReturnType<typeof setTimeout> | undefined;
 let scrollFrame = 0;
-let previousScrollTop = 0;
+let previousScrollPosition = 0;
 let lastWheelTurn: { direction: -1 | 1; time: number } | undefined;
 let lastPost = 0;
 let resyncLayout = false;
@@ -154,9 +154,9 @@ function scroll(): void {
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
     if (requested) return;
-    const top = surface.scrollTop;
-    if (!resyncLayout && top !== previousScrollTop) prefetchNeighbor(top < previousScrollTop ? -1 : 1);
-    previousScrollTop = top;
+    const current = surface.scrollPosition;
+    if (!resyncLayout && current !== previousScrollPosition) prefetchNeighbor(current < previousScrollPosition ? -1 : 1);
+    previousScrollPosition = current;
     if (display && sidebarMode === "contents") updateToc(display);
     updateProgress();
     if (!resyncLayout) savePosition();
@@ -464,11 +464,15 @@ function key(event: KeyboardEvent): void {
   const target = event.target as Element;
   const direction = pageKeyDirection(event);
   if (direction !== undefined) {
-    if (!event.repeat && !target.closest?.("a[href], button, summary") &&
-        surface.canTurnAtEdge(target, direction) && turnAtEdge(direction)) event.preventDefault();
+    if (target.closest?.("a[href], button, summary")) return;
+    if ((!event.repeat && surface.canTurnAtEdge(target, direction) && turnAtEdge(direction)) ||
+        surface.scrollVerticalText(target, direction)) event.preventDefault();
     return;
   }
   if (event.shiftKey || surface.hasSelection()) return;
+  if ((event.key === "Home" || event.key === "End") &&
+      !target.closest?.("a[href], button, summary") &&
+      surface.scrollVerticalText(target, event.key === "Home" ? -1 : 1, true)) event.preventDefault();
   if (target.closest?.("input, select, textarea") || target.closest?.("pre, table")) return;
   if ((event.key === "ArrowLeft" || event.key === "ArrowRight") &&
       navigate((event.key === "ArrowRight") !== book.rtl ? 1 : -1)) event.preventDefault();
@@ -684,7 +688,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       display = destination;
       requested = undefined;
       surface.show(data.chapter, prefs, book.language, destination);
-      previousScrollTop = surface.scrollTop;
+      previousScrollPosition = surface.scrollPosition;
       lastWheelTurn = destination.wheelDirection === undefined ? undefined :
         { direction: destination.wheelDirection, time: performance.now() };
       warmedNeighbors.clear();
