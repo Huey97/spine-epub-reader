@@ -14,9 +14,9 @@ type ArchiveSource = string | Uint8Array;
 
 export class Archive {
   private readonly entries = new Map<string, Entry>();
-  private readonly streams = new Set<Readable>();
   private failure: unknown;
   private closed = false;
+  private activeReads = 0;
 
   private constructor(private readonly zip: ZipFile) {
     zip.on("error", (error) => { this.failure = error; });
@@ -109,49 +109,42 @@ export class Archive {
     const entry = this.entries.get(path);
     if (!entry) throw new BookError("invalidBook");
     if (entry.uncompressedSize > limit) throw new BookError("archiveLimit");
-    let stream: Readable | undefined;
-    const cancel = () => stream?.destroy();
+    this.activeReads++;
     try {
       signal?.throwIfAborted();
       if (this.failure) throw this.failure;
       const data = Buffer.allocUnsafeSlow(entry.uncompressedSize);
-      stream = await new Promise<Readable>((resolve, reject) => {
+      const stream = await new Promise<Readable>((resolve, reject) => {
         this.zip.openReadStream(entry, (error, opened) => {
           if (error) reject(error);
           else resolve(opened);
         });
       });
-      if (this.closed) throw new BookError("invalidBook");
-      signal?.throwIfAborted();
-      this.streams.add(stream);
-      signal?.addEventListener("abort", cancel, { once: true });
       let offset = 0;
       for await (const chunk of stream) {
+        // Let queued ZIP reads finish before closing their file descriptor.
+        if (this.closed || signal?.aborted) continue;
         const buffer = chunk as Buffer;
-        if (offset + buffer.length > data.length) throw new BookError("invalidBook");
-        buffer.copy(data, offset);
+        if (offset + buffer.length <= data.length) buffer.copy(data, offset);
         offset += buffer.length;
       }
+      if (this.closed) throw new BookError("invalidBook");
+      signal?.throwIfAborted();
       if (offset !== data.length || crc32(data) !== entry.crc32) throw new BookError("invalidBook");
       return data;
     } catch (cause) {
       throw cause instanceof BookError ? cause : new BookError("invalidBook", { cause });
     } finally {
-      signal?.removeEventListener("abort", cancel);
-      if (stream) {
-        this.streams.delete(stream);
-        stream.destroy();
-      }
+      this.activeReads--;
+      if (this.closed && !this.activeReads) this.zip.close();
     }
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    for (const stream of this.streams) stream.destroy();
-    this.streams.clear();
-    this.zip.close();
     this.entries.clear();
+    if (!this.activeReads) this.zip.close();
   }
 }
 

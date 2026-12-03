@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -174,6 +175,51 @@ test("File-backed ZIP supports Unicode paths and independent concurrent chapter 
     epub.dispose();
   }
   await assert.rejects(epub.chapter(paths.first), { code: "chapter" });
+});
+
+test("Closing a file-backed book safely settles queued chapter reads and a cancelled search", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "spine-core-close-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "pending.epub");
+  const body = "<p>Recovery checkpoint.</p>".repeat(30_000);
+  const entries = testEntries({ extra: body });
+  entries[paths.second] = entries[paths.second].replace("</body>", body + "</body>");
+  await writeFixture(file, entries, { stored: true });
+  const book = await Epub.open(file, "pending");
+  t.after(() => book.dispose());
+
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const read = fs.read;
+  let held = false;
+  t.mock.method(fs, "read", function (...args) {
+    if (!held && args[3] > 4096) {
+      held = true;
+      started.resolve();
+      void release.promise.then(() => read.apply(this, args));
+      return;
+    }
+    return read.apply(this, args);
+  });
+  const controller = new AbortController();
+  const settled = Promise.allSettled([
+    book.chapter(paths.first),
+    book.chapter(paths.second),
+    book.search("Recovery", controller.signal),
+  ]);
+  try {
+    await started.promise;
+    controller.abort();
+    book.dispose();
+  } finally {
+    release.resolve();
+  }
+  const [first, second, search] = await settled;
+  for (const chapter of [first, second]) {
+    assert.equal(chapter.status, "rejected");
+    assert.equal(chapter.reason.code, "chapter");
+  }
+  assert.deepEqual(search, { status: "fulfilled", value: { hits: [], truncated: false, skipped: 0 } });
 });
 
 test("Chapter keeps code, table, ruby and math, and resolves relative CSS and Unicode image paths", async (t) => {
