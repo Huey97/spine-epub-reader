@@ -100,22 +100,25 @@ Books open read-only. Progress, bookmarks, and appearance preferences stay with 
 
 ## Compared with other VS Code readers
 
-| Reader | What it does well | Where Spine helps |
-| --- | --- | --- |
-| Office Viewer 4.2.3 | Opens many document formats and remembers EPUB reading progress. | A dedicated EPUB editor loads chapters on demand. The controlled 74.3 MiB test above measured an earlier first image with Spine. [Office Viewer](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office) |
-| Zovo EPUB Viewer | Paged and scrolled reading, two columns, footnote previews, and keyboard search navigation. | Spine preserves publisher CSS, embedded fonts, and inline SVG, and fits single-page fixed layouts. [Zovo's supported features and limits](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader) |
-| VSRead | A bookshelf, pagination, and a reading history. | Select text directly, scroll wide code and tables within the page, and resume at a reading paragraph. [VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread) |
-| renkun EPUB Reader | Quick keyboard access, a bookshelf, and per-reader font controls. | Open EPUBs directly as VS Code editor tabs, keep workspace search available, and use VS Code's high-contrast themes. [renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader) |
-| Book Reader | Highlights, notes, image tools, and read-aloud. | Spine focuses on technical layout and fast in-editor reference work, with progressive search and links to publisher page labels. [Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) |
-| PDF & EPUB Book Reader | A workspace library and Markdown export for annotations and bookmarks. | Spine searches across the EPUB and surfaces matches during the scan. It also copies chapter-grouped bookmarks into Markdown. [PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) |
+**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** opens many document formats and remembers EPUB reading progress. Spine loads chapters on demand. In the 74.3 MiB test above, the first illustration appeared in 347 ms with Spine and 2,643 ms with Office Viewer.
+
+**[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** supports paged, scrolling, and two-column layouts, footnote previews, and keyboard search navigation. Spine preserves publisher CSS, embedded fonts, and inline SVG, and fits single-page fixed layouts to the editor.
+
+**[VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread)** offers a bookshelf, pagination, and reading history. In Spine you can select the original text, scroll wide code and tables inside the page, and resume at the paragraph you last read.
+
+**[renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader)** offers quick keyboard access, a bookshelf, and per-reader font controls. Spine opens EPUBs as VS Code editor tabs, keeps workspace search available, and uses the editor’s high-contrast themes.
+
+**[Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader)** supports highlights, notes, image tools, and read-aloud. Spine lets you look up technical references with progressive book search and links to printed page labels.
+
+**[PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader)** offers a workspace library and exports annotations and bookmarks to Markdown. Spine shows book-search matches as the scan runs and copies bookmarks to Markdown grouped by chapter.
 
 ### Compared with desktop readers
 
-| Reader | What it does well | When Spine fits |
-| --- | --- | --- |
-| calibre | Organizes a book library, offers paged and flowing layouts, highlights, and read-aloud. | Read a technical EPUB side by side with your code, with the same editor workflow and shortcuts. [calibre viewer manual](https://manual.calibre-ebook.com/viewer.html) |
-| Thorium Reader | EPUB accessibility, media overlays, annotations, and library catalogs. | Open a local EPUB as a VS Code tab and keep its place while switching to the terminal or code. [Thorium features](https://www.edrlab.org/software/thorium-reader/) |
-| Foliate | Refined typography, paginated gestures, annotations, and read-aloud. | Stay in the editor and preserve wide tables and code blocks, preview footnotes, and copy chapter-grouped bookmarks. [Foliate](https://github.com/johnfactotum/foliate/releases) |
+**[calibre](https://manual.calibre-ebook.com/viewer.html)** organizes a book library and offers paged and flowing layouts, highlights, and read-aloud. Spine lets you read a technical EPUB beside your code using your usual editor shortcuts.
+
+**[Thorium Reader](https://www.edrlab.org/software/thorium-reader/)** supports accessible EPUB reading, media overlays, annotations, and library catalogs. Spine keeps a local EPUB open as an editor tab and remembers your paragraph while you switch to code or the terminal.
+
+**[Foliate](https://github.com/johnfactotum/foliate/releases)** offers refined typography, gesture-based pagination, annotations, and read-aloud. Spine keeps wide tables and code inside the editor, previews footnotes in place, and copies bookmarks grouped by chapter.
 
 [Comparison sources, issue reports, and implementation notes](docs/research.md)
 

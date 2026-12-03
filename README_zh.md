@@ -100,22 +100,25 @@ EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩
 
 ## 与主流 VS Code EPUB 插件对照
 
-| 插件 | 擅长的场景 | Spine 的优势 |
-| --- | --- | --- |
-| Office Viewer 4.2.3 | 打开多种文档格式，记住 EPUB 阅读进度。 | 专用 EPUB 编辑器按需加载章节。上方的同机 74.3 MiB 样书实测中，Spine 的首图更早显示。 [Office Viewer](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office) |
-| Zovo EPUB Viewer | 分页和滚动阅读、宽屏双栏、脚注预览、键盘切换搜索结果。 | Spine 可以保留原书 CSS、嵌入字体和内联 SVG，并缩放基础单页固定版式。 [Zovo 的功能与限制](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader) |
-| VSRead | 书架、分页和阅读历史。 | 正文可直接选中，宽代码和表格可在页内滚动，续读定位到段落。 [VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread) |
-| renkun EPUB Reader | 快捷键进入阅读器，提供书架与字体设置。 | EPUB 可直接作为 VS Code 编辑器标签打开，保留工作区搜索快捷键，并适配 VS Code 高对比度主题。 [renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader) |
-| Book Reader | 高亮、笔记、图片工具和朗读。 | Spine 侧重技术书排版和编辑器内查阅，支持逐步显示全书搜索结果及按印刷页码跳转。 [Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader) |
-| PDF & EPUB Book Reader | 工作区书库，将标注和书签导出为 Markdown。 | Spine 可以在扫描全书时显示匹配结果，也能按章节把书签复制为 Markdown。 [PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader) |
+**[Office Viewer 4.2.3](https://marketplace.visualstudio.com/items?itemName=cweijan.vscode-office)** 支持多种文档格式，也会记住 EPUB 阅读进度。Spine 按需加载章节。在上方的 74.3 MiB 样书实测中，Spine 用 347 毫秒显示首图，Office Viewer 用了 2,643 毫秒。
+
+**[Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)** 支持分页、滚动、宽屏双栏、脚注预览和键盘切换搜索结果。Spine 保留原书 CSS、嵌入字体和内联 SVG，也能把基础单页固定版式缩放到编辑器宽度。
+
+**[VSRead](https://marketplace.visualstudio.com/items?itemName=vsread.vsread)** 提供书架、分页和阅读历史。Spine 可以直接选中原文，在页内横向滚动宽代码和表格，并从上次读到的段落继续。
+
+**[renkun EPUB Reader](https://marketplace.visualstudio.com/items?itemName=renkun.reader)** 支持快捷键进入阅读器，提供书架和字体设置。Spine 直接用 VS Code 编辑器标签打开 EPUB，保留工作区搜索快捷键，并适配编辑器的高对比度主题。
+
+**[Book Reader](https://marketplace.visualstudio.com/items?itemName=lindacong.vscode-book-reader)** 支持高亮、笔记、图片工具和朗读。用 Spine 查技术书时，可以边搜边看全书匹配结果，也可以跳到原书的印刷页码。
+
+**[PDF & EPUB Book Reader](https://marketplace.visualstudio.com/items?itemName=MilanGarmora.pdf-epub-book-reader)** 提供工作区书库，并可将标注和书签导出为 Markdown。Spine 在扫描全书时就会显示匹配结果，也能把书签按章节复制为 Markdown。
 
 ### 与独立桌面阅读器对照
 
-| 阅读器 | 擅长的场景 | Spine 适合的场景 |
-| --- | --- | --- |
-| calibre | 管理书库、分页与滚动模式、高亮和朗读。 | 把技术 EPUB 和代码并排放在 VS Code 里，沿用编辑器的操作和快捷键。 [calibre 阅读器文档](https://manual.calibre-ebook.com/viewer.html) |
-| Thorium Reader | EPUB 无障碍、媒体叠加、批注和目录服务。 | 把本地 EPUB 直接作为 VS Code 标签打开，切去终端或代码后还能回到刚才的段落。 [Thorium 功能](https://www.edrlab.org/software/thorium-reader/) |
-| Foliate | 专注排版、手势翻页、标注和朗读。 | 在编辑器内阅读技术书，保留长代码和表格，就地看脚注或按章节复制书签。 [Foliate](https://github.com/johnfactotum/foliate/releases) |
+**[calibre](https://manual.calibre-ebook.com/viewer.html)** 管理书库，提供分页、滚动、高亮和朗读功能。Spine 可以把技术 EPUB 和代码并排打开，沿用 VS Code 的操作和快捷键。
+
+**[Thorium Reader](https://www.edrlab.org/software/thorium-reader/)** 支持 EPUB 无障碍阅读、媒体叠加、批注和目录服务。Spine 把本地 EPUB 放在编辑器标签里，切去终端或代码后还能回到刚才的段落。
+
+**[Foliate](https://github.com/johnfactotum/foliate/releases)** 注重排版，支持手势翻页、标注和朗读。Spine 能在编辑器内呈现长代码和宽表格，就地预览脚注，还能按章节复制书签。
 
 [查看功能来源、公开问题与实现记录](docs/research.md)
 
