@@ -542,6 +542,7 @@ exports.activate = (context) => {
 );
 
 const officePackage = process.env.OFFICE_VIEWER_VSIX;
+const zovoPackage = process.env.ZOVO_VSIX;
 
 test("Office Viewer and Spine coexist and read the same illustrated EPUB",
   { skip: !desktop || !officePackage, timeout: 80_000 }, async (t) => {
@@ -613,5 +614,37 @@ test("Office Viewer and Spine coexist and read the same illustrated EPUB",
       officeCaptionStyle: officeStyle,
       spineCaptionStyle: spineStyle,
     }));
+  },
+);
+
+test("Zovo renders the first illustration in the benchmark EPUB",
+  { skip: !desktop || !zovoPackage, timeout: 70_000 }, async (t) => {
+    const isolate = await profile(t);
+    await run(cli, [...isolate.args, "--install-extension", resolve(zovoPackage), "--force"], { timeout: 25_000 });
+    const { stdout } = await run(cli, [...isolate.args, "--list-extensions", "--show-versions"]);
+    const version = /zovo\.zovo-epub-reader@([\d.]+)/.exec(stdout)?.[1];
+    assert.ok(version);
+    const settings = join(isolate.user, "User", "settings.json");
+    await writeFile(settings, JSON.stringify({
+      ...JSON.parse(await readFile(settings, "utf8")),
+      "workbench.editorAssociations": { "*.epub": "epubReader.book" },
+    }));
+    const filename = "Illustrated reference.epub";
+    const file = join(isolate.workspace, filename);
+    await writeFixture(file, largeEntries(), { stored: true });
+    const { page } = await launch(isolate);
+    const start = await fileInQuickOpen(page, filename);
+    const chapter = await waitFor(async () => {
+      for (const frame of page.frames()) {
+        if (await frame.getByRole("heading", { name: "Chapter 1", exact: true }).count().catch(() => 0)) return frame;
+      }
+    }, "Zovo did not render the first EPUB chapter");
+    const dimensions = await chapter.locator("img").first().evaluate(async (image) => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    });
+    const firstWithImageMs = Math.round(performance.now() - start);
+    assert.deepEqual(dimensions, [600, 600]);
+    t.diagnostic(JSON.stringify({ zovo: version, bytes: (await stat(file)).size, firstWithImageMs }));
   },
 );

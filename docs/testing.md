@@ -63,7 +63,7 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 
 表中每个版本各取一轮。另一次安装回归中，Spine 0.5.1 首图为 346 ms，切章中位数 100 ms、P95 为 133 ms。Office Viewer 的加载状态完全结束为 10,979 ms，该指标与首图解码分开计时。Spine 在较小中文样书上的首图单次计时分别为 545 ms 与 570 ms。书籍结构、硬件、缓存与打开顺序都会影响结果。
 
-Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Code 配置打开同一生成样书，直到首张 600 × 600 图片解码完成。横线表示该项未测。 [Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)
+Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Code 配置打开同一生成样书，直到首张 600 × 600 图片解码完成。复测为 638 ms。横线表示该项未测。 [Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)
 
 同一生成 EPUB 的 Node.js 24.22.3 引擎基准每轮重新打开书籍，共 12 轮。查询 `Chapter 1` 命中 11 个段落，首批结果中位数为 0.2 ms、P95 为 1.0 ms，完整扫描中位数为 12.9 ms、P95 为 21.1 ms。从打开归档到首章准备完成的中位数为 9.3 ms、P95 为 33.4 ms。 [基准脚本](../scripts/measure.mjs)
 
@@ -87,6 +87,8 @@ node scripts/measure.mjs
 ```
 
 桌面测试需要已解压或已安装的 VS Code 和可用的显示会话。Linux 可使用 Xvfb。用 `VSCODE_EXECUTABLE` 指向实际 VS Code 可执行文件，命令行包装器默认是同目录下的 `bin/code`，也可用 `VSCODE_CLI` 指定。设置 `OFFICE_VIEWER_VSIX` 可加入真实 Office Viewer 对照，`VSCODE_SERVER_CLI` 可使用另一个 VS Code CLI 在临时目录安装对照包。
+
+设置 `ZOVO_VSIX` 可加入 Zovo 的首图解码对照。两个对照均使用同一生成器创建的大图样书。
 
 ```sh
 VSCODE_EXECUTABLE=/path/to/code npm run test:integration
