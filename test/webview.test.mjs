@@ -706,6 +706,15 @@ test("Publisher tables reflow technical column headings without widening a zoome
     return selection.toString();
   });
   assert.equal(copied, "snapshot_record_identifier");
+  await page.locator("#search-button").click();
+  await page.locator("#search-input").fill(copied);
+  await page.locator("#search-input").press("Enter");
+  await page.locator("#search-results button").first().click();
+  await page.waitForFunction((term) => {
+    const frame = document.querySelector("#chapter");
+    const match = frame.contentWindow.CSS.highlights.get("spine-search-match");
+    return [...(match ?? [])].map((range) => range.toString()).join("") === term;
+  }, copied);
 });
 
 test("A narrow sidebar closes from its header or a click on the page", async (t) => {
@@ -1394,6 +1403,26 @@ test("Keyboard cross-reference jumps focus the same-chapter and cross-chapter ta
   await text.getByRole("link", { name: "继续阅读第二章" }).press("Enter");
   await text.locator("#examples:focus").waitFor();
   assert.equal(await page.locator('#toc button[aria-current="location"]').innerText(), "恢复示例");
+});
+
+test("A short reading pane can scroll its final text above the footer", async (t) => {
+  const input = await Epub.open(await fixtureBytes(testEntries({
+    extra: '<p id="last-line" style="margin:0">The final line of this chapter.</p>',
+  })), "short-reading-pane");
+  t.after(() => input.dispose());
+  const { page, text } = await browserReader(t, { book: input, viewport: { width: 340, height: 185 } });
+  const last = await text.locator("#last-line").evaluate((paragraph) => {
+    const doc = paragraph.ownerDocument;
+    doc.scrollingElement.scrollTo(0, doc.scrollingElement.scrollHeight);
+    const range = doc.createRange();
+    range.selectNodeContents(paragraph);
+    const rect = range.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom };
+  });
+  const frame = await page.locator("#chapter").boundingBox();
+  const footer = await page.locator(".reading-footer").boundingBox();
+  assert.ok(frame.y + frame.height <= footer.y + 1);
+  assert.ok(last.top >= 0 && frame.y + last.bottom <= footer.y + 1);
 });
 
 test("A short footnote preview shows the first line and both actions at up to 200% text size", async (t) => {
