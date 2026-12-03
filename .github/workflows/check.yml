@@ -20,7 +20,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Test the reader in Chromium
-        run: PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" npm run test:ui
+        run: |
+          set -o pipefail
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          "$PLAYWRIGHT_CHROMIUM_EXECUTABLE" --version
+          if ! npm run test:ui 2>&1 | tee "$RUNNER_TEMP/spine-webview.log"; then
+            grep -Ei '✖|AssertionError|TimeoutError|not ok|error:' "$RUNNER_TEMP/spine-webview.log" |
+              tail -15 | while IFS= read -r line; do printf '::error::%s\n' "${line:0:500}"; done || true
+            exit 1
+          fi
       - name: Package the VSIX
         run: |
           npm run package
