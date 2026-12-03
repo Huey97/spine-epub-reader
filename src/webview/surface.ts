@@ -641,9 +641,9 @@ export class Surface {
         this.reveal(target);
         target.scrollIntoView({ block: "start" });
         if (target.getClientRects().length) this.jumpAnchor = { fragment: destination.fragment, position: this.scrollPosition };
-      } else this.win.scrollTo(0, 0);
+      } else this.scrollAlongFlow(0, true);
     } else if (destination.position) this.restore(destination.position);
-    else this.win.scrollTo(0, 0);
+    else this.scrollAlongFlow(0, true);
     return true;
   }
 

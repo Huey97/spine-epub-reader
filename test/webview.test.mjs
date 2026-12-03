@@ -1615,6 +1615,26 @@ test("Reading progress prefers a scrollable root over an inner body", async (t) 
   }
 });
 
+test("Links to the start of the current chapter reset the publisher scrollport", async (t) => {
+  const entries = testEntries({ extra: '<p><a href="第一章.xhtml">Chapter start</a> ' +
+    '<a href="#missing-fragment">Missing anchor</a></p>' });
+  entries["OPS/Styles/main.css"] += "html { overflow:hidden } body { max-height:360px; overflow-y:auto }";
+  const input = await Epub.open(await fixtureBytes(entries), "body-scroll-anchor-fixture");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input });
+  const scrollTop = () => text.locator("body").evaluate((node) => node.scrollTop);
+  for (const name of ["Chapter start", "Missing anchor"]) {
+    const link = text.getByRole("link", { name, exact: true });
+    await link.scrollIntoViewIfNeeded();
+    assert.ok(await scrollTop() > 500);
+    await link.click();
+    assert.equal(await scrollTop(), 0);
+    await page.locator("#back").click();
+    assert.ok(await scrollTop() > 500);
+  }
+  assert.deepEqual(state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path), [paths.first]);
+});
+
 test("Page and Space keys scroll within chapters and cross edges once per press in RTL books", async (t) => {
   const { page, text, state } = await browserReader(t, { bookInfo: { ...book.info, rtl: true }, delay: 250 });
   const root = text.locator("html");
