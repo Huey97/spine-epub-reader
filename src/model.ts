@@ -65,6 +65,11 @@ export interface Chapter {
   omittedImages: number;
 }
 
+export function chapterWeight(chapter: Chapter): number {
+  return (chapter.markup.length + chapter.styles.length) * 2 +
+    chapter.assets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0);
+}
+
 export interface SearchHit {
   path: string;
   block: number;
@@ -146,7 +151,7 @@ export class BookError extends Error {
 export type FromReader =
   | { type: "ready" }
   | ({ type: "chapter"; id: number } & SectionLocation)
-  | ({ type: "prefetchChapter" } & SectionLocation)
+  | ({ type: "prefetchChapter"; id: number } & SectionLocation)
   | { type: "footnote"; path: string; id: number }
   | { type: "saveBookmark"; position: Position; label: string }
   | { type: "removeBookmark"; id: string }
@@ -161,6 +166,7 @@ export type FromReader =
 export type ToReader =
   | { type: "book"; book: BookInfo; preferences: Preferences; position?: Position; bookmarks: Bookmark[] }
   | { type: "chapter"; chapter: Chapter; id: number }
+  | ({ type: "prefetchedChapter"; chapter: Chapter; id: number } & SectionLocation)
   | { type: "footnote"; chapter?: Chapter; id: number }
   | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" }
   | { type: "bookmarksCopied"; success: boolean }

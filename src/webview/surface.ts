@@ -2,6 +2,7 @@ import { defaults, proseGradientProperty, type Chapter, type Position, type Pref
 import type { Illustration } from "./illustrations";
 import { findSearchRanges } from "./search-highlight";
 import { translate, type Language } from "./strings";
+import { spaceMixedText } from "./text-spacing";
 
 const serif = 'Charter, "Bitstream Charter", "Source Serif 4", Georgia, var(--spine-cjk-serif, serif)';
 const sans = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, var(--spine-cjk-sans, sans-serif)';
@@ -78,6 +79,9 @@ html, body { margin: 0; }
 }
 :root:not([data-spine-fixed]) body:where(:lang(zh), :lang(ja), :lang(ko)) { max-width: 42ic !important; }
 :where(:root:not([data-spine-fixed]) body) { font-family: ${sans}; font-size: 13pt; line-height: ${defaults.spacing}; }
+:where(:root:not([data-spine-fixed]) body) { text-autospace: normal; }
+:where(pre, math, ruby, svg) { text-autospace: no-autospace; }
+[data-spine-script-gap] { display: inline !important; padding-inline-start: .125em !important; }
 :where(:root:not([data-spine-fixed])) :where(p, ul, ol, dl, blockquote, pre, table, figure) { margin-block: 0 1.05em; }
 :where(:root:not([data-spine-fixed])) :where(h1, h2, h3, h4, h5, h6) { line-height: 1.2; margin: 1.25em 0 .55em; text-wrap: balance; }
 :root:not([data-spine-fixed]) body > :first-child { margin-block-start: 0; }
@@ -316,6 +320,7 @@ export class Surface {
     setContext(this.doc.body, chapter.body);
     const template = this.doc.createElement("template");
     template.innerHTML = chapter.markup;
+    if (!chapter.viewport) spaceMixedText(template.content, chapter.markup);
     for (const element of template.content.querySelectorAll("[src], [srcset], image[href]")) {
       for (const name of ["src", "srcset", "href"]) {
         const value = element.getAttribute(name);
@@ -741,7 +746,7 @@ export class Surface {
   }
 
   nearEdge(direction: -1 | 1): boolean {
-    return this.distanceToEdge(direction) <= this.readingViewport;
+    return this.distanceToEdge(direction) <= this.readingViewport * 2;
   }
 
   canTurnAtEdge(target: EventTarget | null, direction: -1 | 1): boolean {

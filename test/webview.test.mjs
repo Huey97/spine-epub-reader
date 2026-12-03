@@ -94,6 +94,12 @@ async function browserReader(t, options = {}) {
       response = options.error ? { type: "error", code: options.error } : {
         type: "book", book: options.bookInfo ?? currentBook.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks,
       };
+    } else if (message.type === "prefetchChapter" && options.prefetch) {
+      const chapter = await currentBook.chapter(message.path, message.occurrence);
+      response = {
+        ...message, type: "prefetchedChapter",
+        chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) },
+      };
     } else if (message.type === "chapter" && options.chapterFailures?.delete(message.path)) {
       response = { type: "error", code: "chapter", id: message.id };
     } else if (message.type === "chapter" || message.type === "footnote") {
@@ -126,7 +132,10 @@ async function browserReader(t, options = {}) {
     }
     if (response && !page.isClosed()) await page.evaluate((data) => window.postMessage(data, "*"), response);
   });
-  await page.addInitScript((savedSidebar) => {
+  await page.addInitScript(({ savedSidebar, prefetch }) => {
+    if (prefetch) window.addEventListener("message", ({ data }) => {
+      if (data.type === "prefetchedChapter") document.documentElement.dataset.prefetched = data.path;
+    });
     window.acquireVsCodeApi = () => {
       return {
         getState: () => JSON.parse(sessionStorage.getItem("spine-test-state")) ??
@@ -135,7 +144,7 @@ async function browserReader(t, options = {}) {
         postMessage: (message) => { void window.spineHostAction(message).catch(() => {}); },
       };
     };
-  }, options.savedSidebar);
+  }, { savedSidebar: options.savedSidebar, prefetch: options.prefetch });
   await page.goto(origin + (options.chinese ? "/zh" : "/en"));
   const text = page.frameLocator("#chapter");
   if (!options.error) {
@@ -317,6 +326,45 @@ test("Reading fonts follow passage language and keep highlighted technical text 
   }
   await page.locator("#font").selectOption("book");
   assert.deepEqual(await families(), original);
+});
+
+test("Chinese prose spaces inline identifiers and digits without changing copied or searchable text", async (t) => {
+  const entries = testEntries({ extra: '<p id="mixed-technical" lang="zh-CN">读取<code>ZONE_MOVABLE</code>' +
+    '和64页。已有 <code>movablecore</code> 空格。</p><pre id="literal-technical">中文ZONE_MOVABLE 64页</pre>' });
+  const mixedBook = await Epub.open(await fixtureBytes(entries), "mixed typography");
+  t.after(() => mixedBook.dispose());
+  const { page, text } = await browserReader(t, { book: mixedBook });
+  const mixed = text.locator("#mixed-technical");
+  const layout = await mixed.evaluate((element) => {
+    element.style.cssText = "font-size:24px;white-space:nowrap;width:max-content";
+    const doc = element.ownerDocument;
+    const selection = doc.getSelection();
+    const selected = doc.createRange();
+    selected.selectNodeContents(element);
+    selection.addRange(selected);
+    const copied = selection.toString();
+    selection.removeAllRanges();
+    const styles = doc.createElement("style");
+    styles.textContent = "html body {text-autospace:no-autospace!important} [data-spine-script-gap]{display:none!important}";
+    const first = element.querySelector("code");
+    const character = doc.createRange();
+    character.setStart(first.lastChild, 0);
+    character.setEnd(first.lastChild, 1);
+    const before = { width: element.getBoundingClientRect().width, identifier: character.getBoundingClientRect().left };
+    doc.head.append(styles);
+    const after = { width: element.getBoundingClientRect().width, identifier: character.getBoundingClientRect().left };
+    styles.remove();
+    return { copied, width: before.width - after.width, identifier: before.identifier - after.identifier };
+  });
+  assert.equal(layout.copied, "读取ZONE_MOVABLE和64页。已有 movablecore 空格。");
+  assert.ok(layout.identifier >= 1.5 && layout.width >= 6 && layout.width < 18, JSON.stringify(layout));
+  assert.equal(await text.locator("#literal-technical [data-spine-script-gap]").count(), 0);
+  await page.getByRole("button", { name: "Search book" }).click();
+  await page.locator("#search-input").fill("读取ZONE_MOVABLE和64页");
+  await page.locator("#search-input").press("Enter");
+  await page.locator("#search-results button").click();
+  assert.equal(await mixed.evaluate(() => Array.from(CSS.highlights.get("spine-search-match") ?? [],
+    (range) => range.toString()).join("")), "读取ZONE_MOVABLE和64页");
 });
 
 test("An installed font can be chosen without losing book styles or the current paragraph", async (t) => {
@@ -1300,6 +1348,18 @@ test("Chapter arrow shortcuts preserve sidebar focus and work in the reading are
   await page.keyboard.press("ArrowRight");
   await text.locator("#examples").waitFor();
   assert.equal(state.messages.filter((entry) => entry.type === "chapter" && entry.path === paths.second).length, 1);
+});
+
+test("A prefetched chapter renders on wheel turn without another host chapter request", async (t) => {
+  const { page, text, state } = await browserReader(t, { prefetch: true, delay: 1500 });
+  await text.locator("#start").evaluate(() => scrollTo(0, document.documentElement.scrollHeight - innerHeight));
+  await page.waitForFunction((path) => document.documentElement.dataset.prefetched === path, paths.second, { timeout: 2000 });
+  const box = await page.locator("#chapter").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
+  await page.mouse.wheel(0, 160);
+  await text.locator("#examples").waitFor({ timeout: 1200 });
+  assert.deepEqual(state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path), [paths.first]);
+  assert.deepEqual(state.errors, []);
 });
 
 test("Wheel scrolling preloads the next page, crosses once, and returns to the previous page end", async (t) => {

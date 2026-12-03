@@ -1,4 +1,4 @@
-import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type FromReader, type Position, type SearchHit, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
+import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type Chapter, type FromReader, type Position, type SearchHit, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
 import { Footnotes } from "./footnotes";
 import { Illustrations } from "./illustrations";
 import { Surface, type Destination as SurfaceDestination } from "./surface";
@@ -88,7 +88,7 @@ let currentToc: HTMLButtonElement | undefined;
 const indices = new Map<string, number>();
 const mainOrdinals = new Map<string, number>();
 const tocButtons = new Map<string, { fragment?: string; button: HTMLButtonElement }[]>();
-const warmedNeighbors = new Set<string>();
+const warmedNeighbors = new Map<string, Chapter | undefined>();
 const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
 const illustrations = new Illustrations();
 const footnotes = new Footnotes({
@@ -329,8 +329,8 @@ function prefetchNeighbor(direction: -1 | 1): void {
   if (!neighbor) return;
   const key = sectionKey(neighbor);
   if (warmedNeighbors.has(key)) return;
-  warmedNeighbors.add(key);
-  vscode.postMessage({ type: "prefetchChapter", path: neighbor.path, occurrence: neighbor.occurrence });
+  warmedNeighbors.set(key, undefined);
+  vscode.postMessage({ type: "prefetchChapter", id: requestId, path: neighbor.path, occurrence: neighbor.occurrence });
 }
 
 function turnAtEdge(direction: -1 | 1, fromWheel = false): boolean {
@@ -377,18 +377,49 @@ function loadChapter(destination: Destination, replace = false): void {
     return;
   }
   if (!requested) savePosition(true);
+  const id = ++requestId;
+  const warm = replace ? undefined : warmedNeighbors.get(key);
+  if (warm) {
+    showChapter(warm, destination);
+    return;
+  }
   requested = destination;
   stage.setAttribute("aria-busy", "true");
   messageText.textContent = t("chapterLoading");
   retryChapter.hidden = true;
   message.hidden = !frame.hidden;
   updateNavigation();
-  const id = ++requestId;
   setTimeout(() => {
     if (requestId === id && requested) message.hidden = false;
   }, 160);
   const { path, occurrence } = destination;
   vscode.postMessage(occurrence === undefined ? { type: "chapter", path, id } : { type: "chapter", path, occurrence, id });
+}
+
+function showChapter(chapter: Chapter, destination: Destination): void {
+  display = destination;
+  requested = undefined;
+  const shown = surface.show(chapter, prefs, book.language, destination);
+  previousScrollPosition = surface.scrollPosition;
+  lastWheelTurn = destination.wheelDirection === undefined ? undefined :
+    { direction: destination.wheelDirection, time: performance.now() };
+  warmedNeighbors.clear();
+  requestAnimationFrame(() => {
+    if (display === destination) prefetchNeighbor(1);
+  });
+  updateLayoutControls(Boolean(chapter.viewport));
+  stage.setAttribute("aria-busy", "false");
+  if (!shown) matchStatus.textContent = t("matchUnavailable");
+  message.hidden = true;
+  notice.hidden = chapter.omittedImages === 0;
+  notice.title = t("omitted");
+  notice.setAttribute("aria-label", t("omitted"));
+  updateToc(destination);
+  updateProgress();
+  updateNavigation();
+  savePosition(true);
+  restoreVisibleSearch();
+  if (destination.focus) surface.focus(destination);
 }
 
 retryChapter.addEventListener("click", () => {
@@ -700,30 +731,14 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
     }
     case "chapter": {
       if (data.id !== requestId || data.chapter.path !== requested?.path) break;
-      const destination = requested;
-      display = destination;
-      requested = undefined;
-      const shown = surface.show(data.chapter, prefs, book.language, destination);
-      previousScrollPosition = surface.scrollPosition;
-      lastWheelTurn = destination.wheelDirection === undefined ? undefined :
-        { direction: destination.wheelDirection, time: performance.now() };
-      warmedNeighbors.clear();
-      requestAnimationFrame(() => {
-        if (display === destination) prefetchNeighbor(1);
-      });
-      updateLayoutControls(Boolean(data.chapter.viewport));
-      stage.setAttribute("aria-busy", "false");
-      if (!shown) matchStatus.textContent = t("matchUnavailable");
-      message.hidden = true;
-      notice.hidden = data.chapter.omittedImages === 0;
-      notice.title = t("omitted");
-      notice.setAttribute("aria-label", t("omitted"));
-      updateToc(destination);
-      updateProgress();
-      updateNavigation();
-      savePosition(true);
-      restoreVisibleSearch();
-      if (destination.focus) surface.focus(destination);
+      showChapter(data.chapter, requested);
+      break;
+    }
+    case "prefetchedChapter": {
+      const key = sectionKey(data);
+      if (!requested && data.id === requestId && data.path === data.chapter.path && warmedNeighbors.has(key)) {
+        warmedNeighbors.set(key, data.chapter);
+      }
       break;
     }
     case "searchHits":

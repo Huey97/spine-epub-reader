@@ -127,7 +127,7 @@ test("A recreated Webview cannot receive a footnote response from the previous s
   ]);
 });
 
-test("Prefetch warms one chapter without sending its content to the Webview", async (t) => {
+test("Prefetch sends one bounded chapter to the current Webview", async (t) => {
   const { receive, messages, book } = await readerHost(t);
   const visited = [];
   const started = Promise.withResolvers();
@@ -137,18 +137,22 @@ test("Prefetch warms one chapter without sending its content to the Webview", as
     visited.push(path);
     started.resolve();
     await finish.promise;
-    return chapter(path);
+    const result = await chapter(path);
+    return path === paths.fixed ? { ...result, markup: " ".repeat(2 * 1024 * 1024 + 1) } : result;
   };
   await receive({ type: "ready" });
-  const prefetch = receive({ type: "prefetchChapter", path: paths.second });
+  const prefetch = receive({ type: "prefetchChapter", path: paths.second, id: 1 });
   await started.promise;
-  await receive({ type: "prefetchChapter", path: paths.fixed });
+  await receive({ type: "prefetchChapter", path: paths.fixed, id: 1 });
   finish.resolve();
   await prefetch;
   assert.deepEqual(visited, [paths.second]);
-  assert.equal(messages.some(({ type }) => type === "chapter"), false);
-  await receive({ type: "chapter", path: paths.second, id: 1 });
-  assert.equal(messages.at(-1).chapter.path, paths.second);
+  assert.deepEqual(messages.filter(({ type }) => type === "prefetchedChapter").map(({ path, id }) => ({ path, id })),
+    [{ path: paths.second, id: 1 }]);
+  await receive({ type: "prefetchChapter", path: paths.fixed, id: 1 });
+  assert.equal(messages.filter(({ type }) => type === "prefetchedChapter").length, 1);
+  await receive({ type: "chapter", path: paths.fixed, id: 2 });
+  assert.equal(messages.at(-1).chapter.path, paths.fixed);
 });
 
 test("Search delivers an early passage while the next chapter is blocked and discards cancelled work", async (t) => {

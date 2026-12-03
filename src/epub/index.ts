@@ -1,5 +1,5 @@
 import { setImmediate as yieldThread } from "node:timers/promises";
-import { BookError, sectionKey, type BookInfo, type Chapter, type SearchHit, type Section } from "../model";
+import { BookError, chapterWeight, sectionKey, type BookInfo, type Chapter, type SearchHit, type Section } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
 import { chapterHits, maxChapterText, normalizeText, renderChapter, searchExpression, searchPassages, type SearchPassage } from "./chapter";
 import { readPackage, type Publication } from "./package";
@@ -70,8 +70,7 @@ export class Epub {
       throw cause;
     }).then((chapter) => {
       if (this.closed) throw new BookError("chapter");
-      const weight = (chapter.markup.length + chapter.styles.length) * 2 +
-        chapter.assets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0);
+      const weight = chapterWeight(chapter);
       if (weight <= maxCacheBytes) {
         while (this.chapters.size >= maxCacheEntries || this.cacheBytes + weight > maxCacheBytes) {
           const oldest = this.chapters.keys().next().value as string;

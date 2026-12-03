@@ -33,8 +33,8 @@
 
 ## Why Spine
 
-- **Under 200 KiB with on-demand chapter loading.** In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
-- **Built for technical books.** Select text normally. Wide code blocks and tables scroll within the page. Spine supports embedded fonts, ruby annotations, and MathML 3 with brackets and separators intact.
+- **Under 200 KiB, with chapters prepared as you scroll.** Spine prepares adjacent chapters near the page edge and keeps a small buffer in the reader. In one Linux VS Code run with the same 74.3 MiB illustrated book, the first image loaded in 325 ms with Spine 0.3.0 and 2,624 ms with Office Viewer 4.2.3. [Test setup and timings](docs/testing.md#030-发布验证)
+- **Built for technical books.** Select and copy the original text. Chinese and Japanese prose gets a small visual gap beside Latin letters and digits. Wide code and tables scroll within the page. Spine supports embedded fonts, searchable ruby readings, vertical Japanese text, and MathML 3 with brackets and separators intact.
 - **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
 
@@ -60,9 +60,9 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 
 ## Reading
 
-- **Find your way through the book.** When Contents starts closed, the chapter list and printed page menu are built the first time you open it. Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
+- **Find your way through the book.** When Contents starts closed, the chapter list and printed page menu are built the first time you open it. Filter long contents lists with their parent headings intact. Repeated printed page numbers get distinct labels. Following a reference into a collapsed example opens it at the target.
 - **Make room in a split editor.** On a narrow split, dismiss the sidebar with its close button or click back into the page.
-- **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book, copy them as Markdown grouped by chapter, and resume at the last paragraph across sessions.
+- **Check a detail and keep reading.** Open marked footnotes and follow nested notes in place. Save up to 100 bookmarks per book, copy them as Markdown grouped by chapter, and resume at the last paragraph across sessions.
 - **Keep your place when resizing.** A taller editor can reach the end of a chapter before the current paragraph reaches the top. Spine keeps that paragraph for the next resize or tab reload.
 - **Return to your search.** When VS Code reloads the open EPUB tab, the search field keeps your query. A submitted search resumes when the Search panel is visible.
 - **Inspect illustrations in a split editor.** Choose **Enlarge** beside an embedded raster image to see its caption and zoom in. Use **Background** to switch between light and dark for transparent diagrams. Tab to the image view to pan with the arrow keys, then press Esc to return to the page.
@@ -82,7 +82,7 @@ If the EPUB repeats a chapter in its reading order, each occurrence has its own 
 
 Spine reads the book index first and loads chapters with their assets on demand. It supports **DRM-free EPUB 2 and 3** up to **160 MiB**, with scrolling chapters and zoom for basic single-page fixed layouts. Pagination, spreads, audio, video, and media overlays are outside the current scope.
 
-Spine prepares the adjacent chapter as you approach the edge. Scrolling upward across an edge resumes at the end of the previous page. If a chapter cannot load, retry it from the reading pane or continue to the next page.
+Spine prepares the adjacent chapter as you approach the edge. One trackpad gesture stays on the newly opened page, and scrolling back across the edge resumes at the end of the previous page. If a chapter cannot load, retry it from the reading pane or continue to the next page.
 
 Books open read-only. Progress, bookmarks, and appearance preferences stay with the VS Code extension host. Book scripts and remote embeds are blocked. External HTTP and HTTPS links open in your browser when activated. The extension has no telemetry.
 

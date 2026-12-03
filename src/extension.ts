@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { Epub, externalReference, maxFileSize } from "./epub";
-import { BookError, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
+import { BookError, chapterWeight, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
 import { viewHtml } from "./webview/html";
 
 const viewType = "spine-epub.reader";
@@ -9,6 +9,7 @@ const historyKey = "readingPositions";
 const appearanceKey = "appearance";
 const bookmarksKey = "bookmarks";
 const maxSavedBooks = 256;
+const maxPrefetchBytes = 4 * 1024 * 1024;
 const guideFiles = new Map([
   ["de", "README_de.md"],
   ["fr", "README_fr.md"],
@@ -215,10 +216,16 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             break;
           case "prefetchChapter":
             if (warmingChapter || loadingChapter || typeof message.path !== "string" ||
-                !book.has(message.path, message.occurrence)) return;
+                !Number.isSafeInteger(message.id) || !book.has(message.path, message.occurrence)) return;
             warmingChapter = true;
             try {
-              await book.chapter(message.path, message.occurrence);
+              const { id, path, occurrence } = message;
+              const chapter = await book.chapter(path, occurrence);
+              // Let readers turn immediately when the upcoming chapter fits in a
+              // small Webview buffer. Large chapters stay cached in the host.
+              if (!loadingChapter && chapterWeight(chapter) <= maxPrefetchBytes) {
+                reply({ type: "prefetchedChapter", id, path, occurrence, chapter });
+              }
             } catch {
               // The normal chapter request will report unavailable content.
             } finally {
