@@ -315,15 +315,15 @@ function prefetchNeighbor(direction: -1 | 1): void {
   vscode.postMessage({ type: "prefetchChapter", path: neighbor.path, occurrence: neighbor.occurrence });
 }
 
-function turnAtEdge(direction: -1 | 1): boolean {
+function turnAtEdge(direction: -1 | 1, fromWheel = false): boolean {
   if (requested) return true;
   // A brief same-direction guard keeps trackpad momentum from crossing a newly rendered short page.
-  if (lastWheelTurn?.direction === direction && performance.now() - lastWheelTurn.time < 180) return true;
+  if (fromWheel && lastWheelTurn?.direction === direction && performance.now() - lastWheelTurn.time < 180) return true;
   const neighbor = adjacent(direction);
   if (!neighbor) return false;
   const { path, occurrence } = neighbor;
   const position = direction < 0 ? { path, occurrence, offset: 0, fraction: 1 } : undefined;
-  loadChapter({ path, occurrence, position, wheelDirection: direction });
+  loadChapter({ path, occurrence, position, wheelDirection: fromWheel ? direction : undefined });
   return true;
 }
 
@@ -410,6 +410,13 @@ function workspaceSearch(event: KeyboardEvent): void {
   if (!event.repeat) vscode.postMessage({ type: "workspaceSearch" });
 }
 
+function pageKeyDirection(event: KeyboardEvent): -1 | 1 | undefined {
+  if (event.key === " ") return event.shiftKey ? -1 : 1;
+  if (event.shiftKey) return;
+  if (event.key === "PageDown") return 1;
+  if (event.key === "PageUp") return -1;
+}
+
 function key(event: KeyboardEvent): void {
   if (!book || illustrations.open || event.defaultPrevented || event.isComposing) return;
   workspaceSearch(event);
@@ -441,8 +448,15 @@ function key(event: KeyboardEvent): void {
     }
     return;
   }
-  if (event.currentTarget === document || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || surface.hasSelection()) return;
+  if (event.currentTarget === document || event.altKey || event.ctrlKey || event.metaKey) return;
   const target = event.target as Element;
+  const direction = pageKeyDirection(event);
+  if (direction !== undefined) {
+    if (!event.repeat && !target.closest?.("a[href], button, summary") &&
+        surface.canTurnAtEdge(target, direction) && turnAtEdge(direction)) event.preventDefault();
+    return;
+  }
+  if (event.shiftKey || surface.hasSelection()) return;
   if (target.closest?.("input, select, textarea") || target.closest?.("pre, table")) return;
   if ((event.key === "ArrowLeft" || event.key === "ArrowRight") &&
       navigate((event.key === "ArrowRight") !== book.rtl ? 1 : -1)) event.preventDefault();
@@ -723,7 +737,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
 
 void Surface.create(frame, language, {
   scroll,
-  wheelAtEdge: turnAtEdge,
+  wheelAtEdge: (direction) => turnAtEdge(direction, true),
   key,
   inspect: (image, opener) => {
     if (!requested) illustrations.show(image, opener);

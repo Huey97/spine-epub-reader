@@ -61,6 +61,7 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 | Find text in the book | **Ctrl+F** or **Cmd+F**. Selected text from the page or a footnote fills the search field. |
 | Step through results from the search field | **Enter** or **Shift+Enter** after matches appear |
 | Previous or next page | Scroll past the top or bottom, or press **Left** or **Right** with the text focused |
+| Read with the keyboard | **Page Down** or **Space** scrolls down. **Page Up** or **Shift+Space** scrolls up. Press again at a page edge to continue. |
 | Close the current illustration, footnote, appearance panel, or sidebar | **Esc** |
 
 If the EPUB repeats a chapter in its reading order, each occurrence has its own progress and bookmarks. Book links open the first occurrence in the main reading order.

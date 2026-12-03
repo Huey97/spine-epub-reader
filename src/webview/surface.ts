@@ -193,9 +193,7 @@ export class Surface {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
           Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const direction = event.deltaY < 0 ? -1 : 1;
-      if (this.distanceToEdge(direction) > 2 || this.hasSelection()) return;
-      if (this.canScrollInside(event.target, direction)) return;
-      if (turn(direction)) event.preventDefault();
+      if (this.canTurnAtEdge(event.target, direction) && turn(direction)) event.preventDefault();
     }, { passive: false });
     this.doc.addEventListener("toggle", (event) => {
       if ((event.target as Element).localName === "details" && this.chapter) {
@@ -613,6 +611,10 @@ export class Surface {
 
   nearEdge(direction: -1 | 1): boolean {
     return this.distanceToEdge(direction) <= this.doc.documentElement.clientHeight;
+  }
+
+  canTurnAtEdge(target: EventTarget | null, direction: -1 | 1): boolean {
+    return this.distanceToEdge(direction) <= 2 && !this.hasSelection() && !this.canScrollInside(target, direction);
   }
 
   private canScrollInside(target: EventTarget | null, direction: -1 | 1): boolean {

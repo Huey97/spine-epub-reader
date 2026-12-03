@@ -994,6 +994,102 @@ test("Wheel scrolling preloads the next page, crosses once, and returns to the p
   assert.deepEqual(state.errors, []);
 });
 
+test("Page and Space keys scroll within chapters and cross edges once per press in RTL books", async (t) => {
+  const { page, text, state } = await browserReader(t, { bookInfo: { ...book.info, rtl: true }, delay: 250 });
+  const root = text.locator("html");
+  const atBottom = () => page.waitForFunction(() => {
+    const scrolling = document.querySelector("#chapter").contentDocument.scrollingElement;
+    return scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop <= 2;
+  });
+  const chapterRequests = () => state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path);
+  await text.locator("#start").click();
+
+  for (const [forward, backward] of [["PageDown", "PageUp"], ["Space", "Shift+Space"]]) {
+    await page.keyboard.press(forward);
+    await page.waitForFunction(() => document.querySelector("#chapter").contentWindow.scrollY > 0);
+    assert.ok(await root.evaluate((node) => node.scrollHeight - node.clientHeight - scrollY > 2));
+    await page.keyboard.press(backward);
+    await page.waitForFunction(() => document.querySelector("#chapter").contentWindow.scrollY === 0);
+  }
+  await page.keyboard.press("PageUp");
+  assert.deepEqual(chapterRequests(), [paths.first]);
+
+  await page.keyboard.press("End");
+  await atBottom();
+  await page.keyboard.down("PageDown");
+  await text.locator("#examples").waitFor();
+  await page.keyboard.down("PageDown");
+  await page.keyboard.up("PageDown");
+  assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
+  assert.equal(await page.locator("#chapter").evaluate((node) => node === document.activeElement), true);
+  assert.deepEqual(chapterRequests(), [paths.first, paths.second]);
+
+  await page.keyboard.press("PageUp");
+  await text.locator("#start").waitFor();
+  await atBottom();
+  await page.keyboard.press("Space");
+  await text.locator("#examples").waitFor();
+  await page.keyboard.press("Shift+Space");
+  await text.locator("#start").waitFor();
+  await atBottom();
+  assert.deepEqual(chapterRequests(), [paths.first, paths.second, paths.first, paths.second, paths.first]);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Keyboard chapter turns respect focused controls, nested scroll areas, and selected text", async (t) => {
+  const entries = testEntries({ extra: '<p id="edge-text">Select this text</p>' +
+    '<details id="edge-details"><summary>Keyboard details</summary><p>Summary content</p></details>' +
+    '<pre id="edge-scroll" style="max-height:120px;overflow:auto;overscroll-behavior:contain">' +
+    'Scrollable example\n'.repeat(40) + '</pre>' });
+  const input = await Epub.open(await fixtureBytes(entries), "keyboard-fixture");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input });
+  const chapter = page.locator("#chapter");
+  const atBottom = () => page.waitForFunction(() => {
+    const scrolling = document.querySelector("#chapter").contentDocument.scrollingElement;
+    return scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop <= 2;
+  });
+  await text.locator("#start").click();
+  await page.keyboard.press("End");
+  await atBottom();
+
+  const contents = page.locator("#contents-button");
+  await contents.press("PageDown");
+  await contents.press("Space");
+  assert.equal(await contents.getAttribute("aria-expanded"), "false");
+  assert.equal(await contents.evaluate((node) => node === document.activeElement), true);
+  await atBottom();
+
+  const details = text.locator("#edge-details");
+  const summary = details.locator("summary");
+  await summary.press("PageDown");
+  await summary.press("Space");
+  assert.equal(await details.evaluate((node) => node.open), true);
+  assert.equal(await summary.evaluate((node) => node === node.ownerDocument.activeElement), true);
+  await summary.press("Space");
+  await atBottom();
+
+  const selected = text.locator("#edge-text");
+  await selected.evaluate((node) => {
+    const doc = node.ownerDocument;
+    doc.activeElement.blur();
+    doc.getSelection().selectAllChildren(node);
+  });
+  await page.keyboard.press("Space");
+  assert.equal(await selected.evaluate((node) => node.ownerDocument.getSelection().toString()), "Select this text");
+  await selected.evaluate((node) => node.ownerDocument.getSelection().removeAllRanges());
+
+  const scroller = text.locator("#edge-scroll");
+  await scroller.press("PageDown");
+  await page.waitForFunction(() => document.querySelector("#chapter").contentDocument.querySelector("#edge-scroll").scrollTop > 0);
+  await scroller.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await scroller.press("PageDown");
+  await atBottom();
+  assert.equal(await chapter.evaluate((node) => node.contentDocument.activeElement.id), "edge-scroll");
+  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, 1);
+  assert.deepEqual(state.errors, []);
+});
+
 test("Rapid navigation discards stale chapter responses and fits fixed pages", async (t) => {
   const { page, text, state } = await browserReader(t, { delay: 450 });
   await page.locator("#next").click();
