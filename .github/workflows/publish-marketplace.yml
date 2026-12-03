@@ -1,0 +1,53 @@
+name: Publish Spine to Visual Studio Marketplace
+
+on:
+  push:
+    tags:
+      - 'marketplace-v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: marketplace-publication
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Retrieve the verified GitHub Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#marketplace-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$version" = "$(node -p 'require("./package.json").version')"
+          name="$(node -p 'require("./package.json").name')"
+          vsix="${name}-${version}.vsix"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version")"
+          digest="$(jq -er --arg file "$vsix" '.assets[] | select(.name == $file and .state == "uploaded") | .digest' <<< "$release")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern "$vsix" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/$vsix" | sha256sum -c
+          unzip -tq "$RUNNER_TEMP/$vsix"
+          unzip -p "$RUNNER_TEMP/$vsix" extension/package.json |
+            jq -es --slurpfile source package.json '
+              .[0] as $packaged | $source[0] as $expected |
+              $packaged.publisher == $expected.publisher and
+              $packaged.name == $expected.name and
+              $packaged.version == $expected.version
+            '
+          printf 'SPINE_RELEASE_VSIX=%s\n' "$RUNNER_TEMP/$vsix" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Publish the exact tested VSIX
+        run: npx --no-install vsce publish --oidc --packagePath "$SPINE_RELEASE_VSIX"

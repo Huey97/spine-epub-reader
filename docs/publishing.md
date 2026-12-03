@@ -8,6 +8,22 @@
 
 [Marketplace 管理页](https://marketplace.visualstudio.com/manage) · [Microsoft 发布文档](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
 
+### Create Publisher 表单填写示例
+
+| 页面字段 | 填写内容 |
+| --- | --- |
+| **Name** | `Huey97`。这是读者看到的发布者名称。 |
+| **ID** | `spine-local`。若页面接受，创建后扩展标识为 `spine-local.spine-epub-reader`。Publisher ID 创建后固定。 |
+| **Description** | `Maintainer of Spine EPUB Reader, a lightweight VS Code extension for reading technical EPUBs.` |
+| **Logo** | 上传仓库里的 [media/icon.png](../media/icon.png)，尺寸为 128 × 128。 |
+| **Company website** | 可填 `https://github.com/Huey97/spine-epub-reader`，也可留空。 |
+| **Support** | `https://github.com/Huey97/spine-epub-reader/issues` |
+| **Source code repository** | `https://github.com/Huey97/spine-epub-reader` |
+| **Verified domain** | 留空。有自己能验证所有权的域名时再填写。 |
+| **LinkedIn** 和 **Twitter** | 可留空。 |
+
+确认 **Name** 和 **ID** 后，点击 **Create**。如果 Marketplace 提示 ID 已被占用，改用一个可用的 ID，并在上传之前同步修改 VSIX 的发布者标识。
+
 ## 构建与打包
 
 开发环境使用 Node.js 22.2 或更新版本。确保默认分支上的 README 和图片能通过公开 HTTPS 访问，再运行打包和回归检查。
@@ -28,4 +44,8 @@ VSIX 包内有阅读器、元数据、六种语言的指南、PNG 图标、MIT �
 
 在 Marketplace 管理页选中发布者，选择 **New extension → Visual Studio Code**，上传 `release/` 中已测试的 VSIX。等待页面上的验证完成。从一个干净的 VS Code 配置搜索 **Spine EPUB Reader**，检查发布者和版本后安装。
 
-后续可为 GitHub Actions 配置 Marketplace **Trusted Publishing**。在发布者管理页填写仓库所有者 `Huey97`、仓库 `spine-epub-reader` 和发布工作流文件名。构建和桌面验收通过后，使用 `vsce publish --oidc` 发布。GitHub Releases 可并行保留独立 VSIX 下载。 [Marketplace Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
+### 通过 GitHub Actions 发布
+
+在 Marketplace 的 Publisher 管理页创建 **Trusted Publishing** 策略。Repository owner 填 `Huey97`，Repository 填 `spine-epub-reader`，Workflow 填 `publish-marketplace.yml`，Environment 留空。
+
+当 `vX.Y.Z` 的 GitHub Release 已包含验收通过的 VSIX 时，将 `marketplace-vX.Y.Z` 标签指向同一版源码并推送。工作流从 GitHub Releases 获取 VSIX，核对 SHA-256、扩展 ID 和版本，再通过 OIDC 上传同一个包。 [Marketplace Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
