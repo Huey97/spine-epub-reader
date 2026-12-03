@@ -56,4 +56,6 @@ Spine prend en charge les fichiers EPUB 2 et 3 **sans DRM jusqu’à 160 Mio**. 
 
 Exécutez `npm ci` puis `npm run build` avec Node.js **22.2 ou une version ultérieure**. Lancez les tests avec `npm test` et créez le VSIX avec `npm run package`. [Tests et comparatifs](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md)
 
+Signalez-nous ce qui gêne votre lecture ou les fonctions qui vous manquent. [Donner votre avis](https://github.com/Huey97/spine-epub-reader/issues/new/choose)
+
 [MIT License](https://github.com/Huey97/spine-epub-reader/blob/main/LICENSE)

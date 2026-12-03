@@ -1,5 +1,5 @@
 {
-  "extension.description": "Read EPUB books in a VS Code tab with full-book search, footnotes, bookmarks, and adjustable typography.",
+  "extension.description": "Read EPUB books in a VS Code tab with full-book search, footnotes, bookmarks, and adjustable typography. Feedback and contributions welcome.",
   "command.open": "Open EPUB…",
   "command.openFile": "Open with Spine EPUB Reader",
   "command.openGuide": "Open Guide"

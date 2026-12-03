@@ -127,6 +127,12 @@ Books open read-only. Progress, bookmarks, and appearance preferences stay with 
 
 [Comparison sources, issue reports, and implementation notes](docs/research.md)
 
+In four selected W3C EPUB tests, Spine and Office Viewer rendered MathML, embedded SVG, WOFF2 fonts, and a data-URL image. Zovo rendered the MathML and data-URL tests. [Test cases and observations](docs/testing.md#w3c-epub-公开用例)
+
+## Feedback and contributions
+
+Help make Spine the best way to read EPUBs in VS Code. Share what works, report a rough edge, suggest a feature, or send a pull request. A screenshot, steps to reproduce, or a small EPUB you can share helps us turn feedback into a test. [Give feedback](https://github.com/Huey97/spine-epub-reader/issues/new/choose) · [Contribute](#development)
+
 ## Development
 
 Install Node.js **22.2+** to build or package the extension.
@@ -145,6 +151,6 @@ Run `npm test` for the parser and extension host. For the Webview suite, run `np
 - [EPUB reader comparison](docs/research.md)
 - [Marketplace publishing](docs/publishing.md)
 
-Use the issue form for a reading or rendering problem. Small EPUBs built with `test/fixtures.mjs` help reproduce publisher-style issues. [Report a problem](https://github.com/Huey97/spine-epub-reader/issues/new?template=reading-problem.yml)
+Small EPUBs built with `test/fixtures.mjs` help reproduce publisher-style issues.
 
 [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

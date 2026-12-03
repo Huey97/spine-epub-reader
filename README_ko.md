@@ -56,4 +56,6 @@ Node.js 확장 호스트와 **VS Code 1.106 이상**이 필요합니다.
 
 Node.js **22.2 이상**에서 `npm ci` 및 `npm run build`를 실행합니다. `npm test`로 테스트하고 `npm run package`로 VSIX를 빌드합니다. [테스트 및 비교](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md)
 
+읽기 어려운 부분이나 필요한 기능이 있으면 사용 환경과 함께 알려 주세요. [의견 보내기](https://github.com/Huey97/spine-epub-reader/issues/new/choose)
+
 [MIT License](https://github.com/Huey97/spine-epub-reader/blob/main/LICENSE)

@@ -1,5 +1,5 @@
 {
-  "extension.description": "VS Code 탭에서 EPUB을 읽으세요. 책 전체 검색, 각주 미리 보기, 책갈피 및 글꼴 설정을 지원합니다.",
+  "extension.description": "VS Code 탭에서 EPUB을 읽으세요. 책 전체 검색, 각주 미리 보기, 책갈피 및 글꼴 설정을 지원합니다.의견과 개발 참여를 환영합니다.",
   "command.open": "EPUB 열기…",
   "command.openFile": "Spine EPUB Reader로 열기",
   "command.openGuide": "사용 안내서 열기"

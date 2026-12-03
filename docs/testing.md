@@ -85,6 +85,19 @@ Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Co
 
 用 W3C 的 EPUBCheck 5.4.0 验证测试输入。Visual Adjustments 和 Mathematics 样书无错误或警告。Basic Functionality 原版的导航文档报告两个 ARIA 属性校验错误，三款扩展均能打开原文件。自制大图样书补上必需的 `dcterms:modified` 元数据后无错误或警告。首轮大图测速使用补齐元数据前的同一份样书，章节和图片内容一致。 [EPUBCheck](https://www.w3.org/publishing/epubcheck/)
 
+### W3C EPUB 公开用例
+
+从 W3C 测试目录下载四个原始 EPUB，在 VS Code 1.106.3 的独立配置中打开。所有阅读器均打开了四本书。观察实际章节 Webview 中的公式、图形、字体加载和图像解码。 [W3C EPUB 测试目录](https://w3c.github.io/epub-tests/)
+
+| 用例 | Spine 0.5.1 | Office Viewer 4.2.3 | Zovo 0.2.7 |
+| --- | --- | --- | --- |
+| `cnt-mathml-support`，MathML 上标 | 显示 | 显示 | 显示 |
+| `cnt-svg-embedded`，内联 SVG 图形 | 显示 | 显示 | 未观察到 SVG 图形 |
+| `cnt-css-fonts_woff2`，实际加载并应用 Macondo 字体 | 应用 | 应用 | 未观察到字体生效 |
+| `pub-data-urls_browsing-context`，data URL 图片 | 解码 | 解码 | 解码 |
+
+这些是选定的显示用例。W3C 阅读系统全套测试含其他布局、音视频和阅读行为。
+
 ## 复测命令
 
 0.5.0 的安装回归在真实 VS Code 中切换 Light Modern 与 Dark Modern，检查书页背景随编辑器主题变化时能否保留当前段落。README 的两套演示使用 896 × 640 的窗口，以 2 倍像素密度原生录制。浏览器另测了窄宽窗口、深浅主题和减少动态效果时的图片选择及显示比例。

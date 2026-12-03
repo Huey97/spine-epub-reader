@@ -1,5 +1,5 @@
 {
-  "extension.description": "Lesen Sie EPUBs im VS-Code-Tab mit buchweiter Suche, Fußnotenvorschau, Lesezeichen und einstellbarer Typografie.",
+  "extension.description": "Lesen Sie EPUBs im VS-Code-Tab mit buchweiter Suche, Fußnotenvorschau, Lesezeichen und einstellbarer Typografie. Feedback und Beiträge sind willkommen.",
   "command.open": "EPUB öffnen…",
   "command.openFile": "Mit Spine EPUB Reader öffnen",
   "command.openGuide": "Leitfaden öffnen"

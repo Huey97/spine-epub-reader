@@ -127,6 +127,12 @@ EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩
 
 [查看功能来源、公开问题与实现记录](docs/research.md)
 
+四个选定的 W3C EPUB 用例中，Spine 和 Office Viewer 均显示了 MathML、嵌入式 SVG、WOFF2 字体和 data URL 图片。Zovo 显示了 MathML 和 data URL 图片。 [用例与观察结果](docs/testing.md#w3c-epub-公开用例)
+
+## 欢迎反馈与共建
+
+一起把 Spine 做成 VS Code 里最好用的 EPUB 阅读器。欢迎分享真实阅读体验、反馈问题、提出功能建议，也欢迎提交 Pull Request 一起维护和迭代。截图、复现步骤或可分享的小 EPUB，能帮助我们把意见变成回归用例。 [提供反馈](https://github.com/Huey97/spine-epub-reader/issues/new/choose) · [参与开发](#开发)
+
 ## 开发
 
 构建与打包需要 Node.js **22.2+**。
@@ -145,6 +151,6 @@ code --extensionDevelopmentPath="$PWD"
 - [EPUB 阅读器调研](docs/research.md)
 - [Marketplace 发布说明](docs/publishing.md)
 
-遇到阅读或排版问题时，可通过反馈表提供环境和复现步骤。用 `test/fixtures.mjs` 生成的小样书也能帮助复现书内样式问题。 [提交问题](https://github.com/Huey97/spine-epub-reader/issues/new?template=reading-problem.yml)
+用 `test/fixtures.mjs` 生成的小样书有助于复现书内样式问题。
 
 [MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

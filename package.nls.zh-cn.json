@@ -1,5 +1,5 @@
 {
-  "extension.description": "在 VS Code 标签页内阅读 EPUB，支持全文搜索、脚注预览、书签和排版调整。",
+  "extension.description": "在 VS Code 标签页内阅读 EPUB，支持全文搜索、脚注预览、书签和排版调整。欢迎反馈和参与共建。",
   "command.open": "打开 EPUB…",
   "command.openFile": "使用 Spine EPUB Reader 打开",
   "command.openGuide": "打开使用指南"

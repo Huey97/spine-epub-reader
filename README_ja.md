@@ -56,4 +56,6 @@ DRM のない EPUB 2 と EPUB 3 に対応し、サイズ上限は **160 MiB** �
 
 Node.js **22.2 以降**で `npm ci` と `npm run build` を実行します。テストは `npm test`、VSIX の作成は `npm run package` で実行できます。 [テストと比較](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md)
 
+読みづらい箇所や欲しい機能があれば、読書環境とあわせてお知らせください。 [フィードバックを送る](https://github.com/Huey97/spine-epub-reader/issues/new/choose)
+
 [MIT License](https://github.com/Huey97/spine-epub-reader/blob/main/LICENSE)
