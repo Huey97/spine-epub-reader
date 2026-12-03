@@ -709,8 +709,17 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       }
       const title = byId("book-title");
       title.textContent = title.title = book.title;
+      title.dir = book.titleDirection ?? "auto";
       const author = byId("book-author");
-      author.textContent = author.title = book.authors.join(", ");
+      author.title = book.authors.join(", ");
+      author.replaceChildren();
+      for (const [index, name] of book.authors.entries()) {
+        const item = document.createElement("bdi");
+        item.textContent = name;
+        item.dir = book.authorDirections?.[index] ?? "auto";
+        if (index > 0) author.append(", ");
+        author.append(item);
+      }
       for (const button of [...Object.values(sidebarButtons), appearanceButton]) button.disabled = false;
       if (book.rtl) {
         document.querySelector(".previous-arrow")!.textContent = "›";

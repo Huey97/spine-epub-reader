@@ -181,6 +181,24 @@ test("Renders Chinese text, inline math, embedded image and publisher CSS", asyn
   if (process.env.SPINE_UI_CAPTURE) await page.screenshot({ path: process.env.SPINE_UI_CAPTURE });
 });
 
+test("EPUB title and author directions follow their metadata without changing page order", async (t) => {
+  const entries = testEntries();
+  entries["OPS/book.opf"] = entries["OPS/book.opf"]
+    .replace("<package ", '<package dir="rtl" ')
+    .replace(/<dc:title>[^<]+<\/dc:title>/, "<dc:title>CSS: مغامرة جديدة!</dc:title>")
+    .replace("<dc:creator>Spine Test Library</dc:creator>",
+      '<dc:creator dir="ltr">Spine Test Library</dc:creator><dc:creator>CSS: مؤلف!</dc:creator>');
+  const metadata = await Epub.open(await fixtureBytes(entries), "bidi metadata");
+  t.after(() => metadata.dispose());
+  const { page } = await browserReader(t, { book: metadata });
+  const title = page.locator("#book-title");
+  assert.equal(await title.innerText(), "CSS: مغامرة جديدة!");
+  assert.equal(await title.evaluate((element) => getComputedStyle(element).direction), "rtl");
+  assert.deepEqual(await page.locator("#book-author bdi").evaluateAll((elements) =>
+    elements.map((element) => getComputedStyle(element).direction)), ["ltr", "rtl"]);
+  assert.equal(metadata.info.rtl, false);
+});
+
 test("Reading themes restore publisher text fills and remove gradients behind prose", async (t) => {
   const entries = testEntries({
     extra: '<section id="paper"><p><span id="ink" style="-webkit-text-fill-color:#171717!important">Recovery</span> ' +

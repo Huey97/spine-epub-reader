@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { DOMParser, XMLSerializer, type Element } from "@xmldom/xmldom";
 import { ErrorCodes, html as htmlSyntax, parse, type DefaultTreeAdapterTypes as Html } from "parse5";
-import { BookError, type BookInfo, type PageEntry, type Section, type Target, type TocEntry } from "../model";
+import { BookError, type BookInfo, type PageEntry, type Section, type Target, type TextDirection, type TocEntry } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
 import { resolveReference } from "./paths";
 
@@ -83,6 +83,11 @@ function children(node: Element, name: string): Element[] {
 
 function value(node: { textContent: string | null } | undefined): string {
   return (node?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 512);
+}
+
+function metadataDirection(node: Element | undefined, inherited: string | null): TextDirection {
+  const direction = node?.hasAttribute("dir") ? node.getAttribute("dir") : inherited;
+  return direction === "ltr" || direction === "rtl" ? direction : "auto";
 }
 
 function sectionLabel(path: string): string {
@@ -260,8 +265,11 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
   const titles = dc("title");
   const mainTitle = children(metadata, "meta").find((node) => node.getAttribute("property") === "title-type" && value(node) === "main");
   const titleId = mainTitle?.getAttribute("refines")?.replace(/^#/, "");
-  const title = value((titleId ? titles.find((node) => node.getAttribute("id") === titleId) : undefined) ?? titles[0]);
-  const authors = dc("creator").map(value).filter(Boolean).slice(0, 20);
+  const titleNode = (titleId ? titles.find((node) => node.getAttribute("id") === titleId) : undefined) ?? titles[0];
+  const title = value(titleNode);
+  const packageDirection = opf.getAttribute("dir");
+  const creators = dc("creator").map((node) => ({ name: value(node), direction: metadataDirection(node, packageDirection) }))
+    .filter(({ name }) => name).slice(0, 20);
   const language = value(dc("language")[0]) || undefined;
   const fixed = children(metadata, "meta").some((node) => node.getAttribute("property") === "rendition:layout" && value(node) === "pre-paginated");
 
@@ -370,7 +378,11 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
 
   return {
     info: {
-      title: title || fallbackTitle, authors, language, rtl: spine.getAttribute("page-progression-direction") === "rtl", sections, toc,
+      title: title || fallbackTitle,
+      titleDirection: title ? metadataDirection(titleNode, packageDirection) : "auto",
+      authors: creators.map(({ name }) => name),
+      authorDirections: creators.map(({ direction }) => direction),
+      language, rtl: spine.getAttribute("page-progression-direction") === "rtl", sections, toc,
       pages: pages.length ? pages : undefined,
     },
     images,

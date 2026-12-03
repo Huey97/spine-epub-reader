@@ -42,9 +42,13 @@ export interface PageEntry {
   target: Target;
 }
 
+export type TextDirection = "ltr" | "rtl" | "auto";
+
 export interface BookInfo {
   title: string;
+  titleDirection?: TextDirection;
   authors: string[];
+  authorDirections?: TextDirection[];
   language?: string;
   rtl: boolean;
   toc: TocEntry[];
