@@ -104,7 +104,7 @@ In a separate Node.js benchmark on the illustrated EPUB, the first search batch 
 
 If the EPUB repeats a chapter in its reading order, each occurrence has its own progress and bookmarks. Book links open the first occurrence in the main reading order.
 
-Spine reads the book index first and loads chapters with their assets on demand. It supports **DRM-free EPUB 2 and 3** up to **160 MiB**, with scrolling chapters and zoom for basic single-page fixed layouts. Pagination, spreads, audio, video, and media overlays are outside the current scope.
+Spine reads the book index first and loads chapters with their assets on demand. It supports **DRM-free EPUB 2 and 3** up to **160 MiB**, with scrolling chapters and zoom for basic single-page fixed layouts. Each chapter has a **20 MiB** embedded resource budget. Images beyond that budget show a placeholder. Pagination, spreads, audio, video, and media overlays are outside the current scope.
 
 Spine prepares the adjacent chapter as you approach the edge. One trackpad gesture stays on the newly opened page, and scrolling back across the edge resumes at the end of the previous page. If a chapter cannot load, retry it from the reading pane or continue to the next page.
 
