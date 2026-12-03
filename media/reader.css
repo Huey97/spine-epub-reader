@@ -155,6 +155,9 @@ button:disabled { opacity: .45; }
   .footnote-dialog > :is(header, footer) { flex: none; padding-block: 3px; }
   .footnote-dialog iframe { height: min(60vh, 156px); min-height: 0; }
 }
+@media (max-height: 210px) {
+  .footnote-dialog:modal { max-height: calc(100% - 8px); }
+}
 .illustration-dialog {
   width: min(760px, calc(100% - 16px));
   height: min(620px, calc(100% - 16px));

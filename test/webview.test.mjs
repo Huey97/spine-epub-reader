@@ -1294,8 +1294,8 @@ test("Keyboard cross-reference jumps focus the same-chapter and cross-chapter ta
 });
 
 test("A short footnote preview shows the first line and both actions at up to 200% text size", async (t) => {
-  for (const size of ["100", "200"]) {
-    const { page, text } = await browserReader(t, { viewport: { width: 340, height: 225 } });
+  for (const [height, size] of [[225, "100"], [225, "200"], [185, "200"]]) {
+    const { page, text } = await browserReader(t, { viewport: { width: 340, height } });
     await page.locator("#appearance-button").click();
     await page.locator("#size").fill(size);
     await page.locator("#appearance-button").click();
@@ -1309,7 +1309,7 @@ test("A short footnote preview shows the first line and both actions at up to 20
       range.selectNodeContents(node);
       return range.getClientRects()[0].bottom <= innerHeight;
     });
-    assert.ok(await showsFirstLine(), `the first line should be in view at ${size}%`);
+    assert.ok(await showsFirstLine(), `the first line should be in view at ${size}% in a ${height}px editor`);
     assert.equal(await preview.locator("body").evaluate((node) => getComputedStyle(node).zoom), String(Number(size) / 100));
     const dialog = page.getByRole("dialog", { name: "Footnote" });
     assert.ok(await dialog.evaluate((node) => node.scrollHeight === node.clientHeight));

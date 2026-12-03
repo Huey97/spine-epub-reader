@@ -100,7 +100,10 @@ html, body { margin: 0; }
   }
 }
 @media (max-height: 160px) {
-  :root[data-spine-note-preview] body > :first-child :is(h1, h2, h3, h4, h5, h6):first-child { font-size: 1.15em; }
+  :root[data-spine-note-preview] body > :first-child :is(h1, h2, h3, h4, h5, h6):first-child {
+    font-size: 1.05em;
+    line-height: 1.1;
+  }
 }
 :where(:root:not([data-spine-fixed])) :where(img, svg) { max-width: 100% !important; height: auto; object-fit: contain; }
 :where(:root:not([data-spine-fixed])) :where(figure) { margin-inline: 0; }
