@@ -401,7 +401,7 @@ export class Surface {
     const highContrastDark = hostTheme.contains("vscode-high-contrast");
     const highContrast = prefs.theme === "auto" && (highContrastDark || hostTheme.contains("vscode-high-contrast-light"));
     const dark = prefs.theme === "dark" || (prefs.theme === "auto" && (hostTheme.contains("vscode-dark") || highContrastDark));
-    const contrast = dark || highContrast;
+    const contrast = prefs.theme !== "auto" || dark || highContrast;
     const useBookStyles = Boolean(fixed || prefs.publisherStyles);
     root.removeAttribute("style");
     this.doc.body.removeAttribute("style");

@@ -404,6 +404,38 @@ test("A manual reading theme updates the chrome palette in a dark VS Code window
   assert.equal(palette.scheme, "light");
 });
 
+test("Light and Sepia apply their page, caption and link colors with book styles enabled", async (t) => {
+  const entries = testEntries();
+  entries["OPS/Styles/main.css"] += 'figcaption { color: #eee; font-style: italic } pre { background-color: #181818 }';
+  entries[paths.first] = entries[paths.first].replace("<figcaption>", '<figcaption><a href="#start" style="color:#ddd!important">Diagram</a> ');
+  const sample = await Epub.open(await fixtureBytes(entries), "pale-caption");
+  t.after(() => sample.dispose());
+  const { page, text } = await browserReader(t, { book: sample });
+  const colors = () => text.locator("figcaption").evaluate((caption) => ({
+    paper: getComputedStyle(document.documentElement).backgroundColor,
+    caption: getComputedStyle(caption).color,
+    link: getComputedStyle(caption.querySelector("a")).color,
+    codeBackground: getComputedStyle(document.querySelector("pre")).backgroundColor,
+    fontStyle: getComputedStyle(caption).fontStyle,
+  }));
+
+  const original = await colors();
+  assert.equal(original.caption, "rgb(238, 238, 238)");
+  assert.equal(original.link, "rgb(221, 221, 221)");
+  assert.equal(original.codeBackground, "rgb(24, 24, 24)");
+  await page.locator("#appearance-button").click();
+  assert.equal(await page.locator("#publisher").isChecked(), true);
+  for (const [theme, paper, caption, link] of [
+    ["light", "rgb(251, 250, 247)", "rgb(37, 35, 31)", "rgb(39, 94, 87)"],
+    ["sepia", "rgb(245, 235, 215)", "rgb(60, 48, 36)", "rgb(103, 73, 42)"],
+  ]) {
+    await page.locator("#theme").selectOption(theme);
+    assert.deepEqual(await colors(), { paper, caption, link, codeBackground: "rgba(0, 0, 0, 0)", fontStyle: "italic" });
+  }
+  await page.locator("#theme").selectOption("auto");
+  assert.deepEqual(await colors(), original);
+});
+
 test("Appearance controls remain reachable in a short split editor", async (t) => {
   const { page } = await browserReader(t, { viewport: { width: 450, height: 182 } });
   await page.locator("#appearance-button").click();
