@@ -155,7 +155,7 @@ const frameHtml = `<!doctype html><html><head><meta charset="utf-8">
 
 interface Callbacks {
   scroll?: () => void;
-  wheelAtEdge?: (direction: -1 | 1) => boolean;
+  wheel?: (direction: -1 | 1, atEdge: boolean) => boolean;
   link: (value: Target | string, noteOpener?: Element) => void;
   key: (event: KeyboardEvent) => void;
   dismiss?: () => void;
@@ -203,12 +203,12 @@ export class Surface {
     this.sheets = this.doc.querySelector("#book-styles")!;
     this.inspect = calls.inspect;
     if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
-    const turn = calls.wheelAtEdge;
-    if (turn) this.doc.addEventListener("wheel", (event) => {
+    const wheel = calls.wheel;
+    if (wheel) this.doc.addEventListener("wheel", (event) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
           Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const direction = event.deltaY < 0 ? -1 : 1;
-      if (this.canTurnAtEdge(event.target, direction) && turn(direction)) event.preventDefault();
+      if (wheel(direction, this.canTurnAtEdge(event.target, direction))) event.preventDefault();
     }, { passive: false });
     this.doc.addEventListener("toggle", (event) => {
       if ((event.target as Element).localName === "details" && this.chapter) {

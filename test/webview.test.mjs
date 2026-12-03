@@ -1159,6 +1159,35 @@ test("Wheel scrolling preloads the next page, crosses once, and returns to the p
   assert.deepEqual(state.errors, []);
 });
 
+test("A continuing wheel gesture crosses only one page until it pauses or reverses", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  await text.locator("#start").click();
+  await page.keyboard.press("End");
+  await page.waitForFunction(() => {
+    const scrolling = document.querySelector("#chapter").contentDocument.scrollingElement;
+    return scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop <= 2;
+  });
+  const { x, y, width, height } = await page.locator("#chapter").boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  for (const delta of [160, 120, 96, 72, 54, 42, 34, 25, 19, 14, 10, 7, 4, 2, 1]) {
+    await page.mouse.wheel(0, delta);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await text.locator("#examples").waitFor();
+  const chapters = () => state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path);
+  assert.deepEqual(chapters(), [paths.first, paths.second]);
+
+  await page.mouse.wheel(0, -120);
+  await text.locator("#start").waitFor();
+  await page.mouse.wheel(0, 120);
+  await text.locator("#examples").waitFor();
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  await page.mouse.wheel(0, 120);
+  await text.locator("#fixed-heading").waitFor();
+  assert.deepEqual(chapters(), [paths.first, paths.second, paths.first, paths.second, paths.fixed]);
+  assert.deepEqual(state.errors, []);
+});
+
 test("Page and Space keys scroll within chapters and cross edges once per press in RTL books", async (t) => {
   const { page, text, state } = await browserReader(t, { bookInfo: { ...book.info, rtl: true }, delay: 250 });
   const root = text.locator("html");

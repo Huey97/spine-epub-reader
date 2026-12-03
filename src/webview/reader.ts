@@ -324,14 +324,23 @@ function prefetchNeighbor(direction: -1 | 1): void {
 
 function turnAtEdge(direction: -1 | 1, fromWheel = false): boolean {
   if (requested) return true;
-  // A brief same-direction guard keeps trackpad momentum from crossing a newly rendered short page.
-  if (fromWheel && lastWheelTurn?.direction === direction && performance.now() - lastWheelTurn.time < 180) return true;
   const neighbor = adjacent(direction);
   if (!neighbor) return false;
   const { path, occurrence } = neighbor;
   const position = direction < 0 ? { path, occurrence, offset: 0, fraction: 1 } : undefined;
   loadChapter({ path, occurrence, position, wheelDirection: fromWheel ? direction : undefined });
   return true;
+}
+
+function wheel(direction: -1 | 1, atEdge: boolean): boolean {
+  const now = performance.now();
+  // A stream of same-direction deltas can outlast a short page, so wait for a pause between events.
+  if (lastWheelTurn?.direction === direction && now - lastWheelTurn.time < 180) {
+    lastWheelTurn.time = now;
+    return atEdge;
+  }
+  lastWheelTurn = undefined;
+  return atEdge && turnAtEdge(direction, true);
 }
 
 function updateNavigation(): void {
@@ -742,7 +751,7 @@ byId("close-sidebar").addEventListener("click", closeSidebar);
 
 void Surface.create(frame, language, {
   scroll,
-  wheelAtEdge: (direction) => turnAtEdge(direction, true),
+  wheel,
   key,
   inspect: (image, opener) => {
     if (!requested) illustrations.show(image, opener);
