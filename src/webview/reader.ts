@@ -293,10 +293,9 @@ function updateLayoutControls(fixed: boolean): void {
 }
 
 function preserveLayout(change: () => void): void {
-  const savedPosition = !requested && (lastPosition ?? surface.capture());
+  const savedPosition = requested ? undefined : lastPosition ?? surface.capture();
   resyncLayout = true;
-  change();
-  if (savedPosition) surface.restore(savedPosition);
+  surface.preserveLayout(change, savedPosition);
   requestAnimationFrame(() => {
     resyncLayout = false;
     scroll();

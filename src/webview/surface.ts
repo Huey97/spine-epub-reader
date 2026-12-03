@@ -199,6 +199,8 @@ export class Surface {
   private chapter?: Chapter;
   private prefs?: Preferences;
   private highlightFallback?: HTMLElement;
+  private searchAnchor?: { range: Range; center: number; width: number; height: number };
+  private rectScale = 1;
   private jumpAnchor?: { fragment: string; position: number };
   private horizontalFlow: -1 | 0 | 1 = 0;
   private clampedPosition?: Position;
@@ -210,7 +212,17 @@ export class Surface {
     this.sheets = this.doc.querySelector("#book-styles")!;
     this.inspect = calls.inspect;
     if (calls.scroll) this.doc.addEventListener("scroll", (event) => {
-      if (event.target === this.doc || event.target === this.readingScroller) calls.scroll?.();
+      if (event.target === this.doc || event.target === this.readingScroller) {
+        const anchor = this.searchAnchor;
+        if (anchor && anchor.width === this.frame.clientWidth && anchor.height === this.frame.clientHeight) {
+          const rect = this.matchRect(anchor.range);
+          // Loading artwork above a result can change the scroll offset without moving the highlighted words.
+          if (!rect || Math.abs(this.blockStart(rect) + this.blockSize(rect) / 2 - anchor.center) >= 2) {
+            this.searchAnchor = undefined;
+          }
+        }
+        calls.scroll?.();
+      }
     }, { capture: true, passive: true });
     const wheel = calls.wheel;
     if (wheel) this.doc.addEventListener("wheel", (event) => {
@@ -566,7 +578,10 @@ export class Surface {
       root.style.setProperty("--spine-width", viewport.width + "px");
       root.style.setProperty("--spine-height", viewport.height + "px");
     }
-    root.style.setProperty("--spine-zoom", String(Math.max(.02, zoom)));
+    zoom = Math.max(.02, zoom);
+    root.style.setProperty("--spine-zoom", String(zoom));
+    // VS Code desktop disables Chromium's standardized zoom. Its CSSOM rectangles omit the reader zoom.
+    this.rectScale = typeof root.currentCSSZoom === "number" ? 1 : zoom;
     // The body can supply the viewport's writing mode even when html computes to horizontal-tb.
     const rootMode = this.win.getComputedStyle(root).writingMode;
     const mode = rootMode === "horizontal-tb" ? this.win.getComputedStyle(this.doc.body).writingMode : rootMode;
@@ -575,6 +590,7 @@ export class Surface {
   }
 
   clearSearchHighlight(): void {
+    this.searchAnchor = undefined;
     const cleared = this.win.CSS.highlights?.delete(searchHighlight);
     if (cleared || this.highlightFallback) this.layoutVersion++;
     this.highlightFallback?.removeAttribute("data-spine-highlight");
@@ -597,17 +613,8 @@ export class Surface {
           const parent = range.startContainer.parentElement;
           if (parent && parent !== target) this.reveal(parent);
           if (parent && this.win.getComputedStyle(parent).visibility !== "visible") continue;
-          const rect = Array.from(range.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
-          if (!rect) continue;
+          if (!this.centerMatch(range)) continue;
           highlights.set(searchHighlight, new this.win.Highlight(...ranges));
-          const overflow = parent?.closest("pre, table");
-          if (overflow && overflow.scrollWidth > overflow.clientWidth) {
-            const bounds = overflow.getBoundingClientRect();
-            if (rect.left < bounds.left || rect.right > bounds.right) {
-              overflow.scrollBy({ left: rect.left - bounds.left - bounds.width / 2 });
-            }
-          }
-          this.scrollAlongFlow(this.scrollPosition + this.blockStart(rect) + (this.blockSize(rect) - this.readingViewport) / 2);
           return true;
         }
         return false;
@@ -626,6 +633,36 @@ export class Surface {
     } else if (destination.position) this.restore(destination.position);
     else this.win.scrollTo(0, 0);
     return true;
+  }
+
+  private matchRect(range: Range): DOMRect | undefined {
+    return Array.from(range.getClientRects()).find((box) => box.width > 0 && box.height > 0);
+  }
+
+  private centerMatch(range: Range): boolean {
+    let rect = this.matchRect(range);
+    if (!rect) return false;
+    const overflow = range.startContainer.parentElement?.closest<HTMLElement>("pre, table");
+    if (overflow && overflow.scrollWidth > overflow.clientWidth) {
+      const bounds = overflow.getBoundingClientRect();
+      if (rect.left < bounds.left || rect.right > bounds.right) {
+        const offset = rect.left - bounds.left + (rect.width - bounds.width) / 2;
+        overflow.scrollBy({ left: offset / (overflow.currentCSSZoom ?? 1), behavior: "instant" });
+        if (this.horizontalFlow) rect = this.matchRect(range) ?? rect;
+      }
+    }
+    const center = this.scrollPosition + this.blockStart(rect) + this.blockSize(rect) / 2;
+    this.scrollAlongFlow(center - this.readingViewport / 2);
+    this.searchAnchor = { range, center: center - this.scrollPosition, width: this.frame.clientWidth, height: this.frame.clientHeight };
+    return true;
+  }
+
+  preserveLayout(change: () => void, position?: Position): void {
+    change();
+    if (!position) return;
+    if (this.searchAnchor && this.centerMatch(this.searchAnchor.range)) return;
+    this.searchAnchor = undefined;
+    this.restore(position);
   }
 
   currentSection(fragments: (string | undefined)[]): number {
@@ -698,7 +735,7 @@ export class Surface {
   }
 
   private scrollScale(scrolling: HTMLElement): number {
-    return scrolling === this.doc.body ? scrolling.currentCSSZoom : 1;
+    return scrolling === this.doc.body ? scrolling.currentCSSZoom ?? this.rectScale : 1;
   }
 
   get scrollPosition(): number {
@@ -723,16 +760,17 @@ export class Surface {
     if (scrolling === this.doc.body) {
       const port = scrolling.getBoundingClientRect();
       const scale = this.scrollScale(scrolling);
-      const start = this.horizontalFlow ? port.left + scrolling.clientLeft * scale : port.top + scrolling.clientTop * scale;
-      return this.horizontalFlow === -1 ? start + this.readingViewport - rect.right :
-        (this.horizontalFlow ? rect.left : rect.top) - start;
+      const start = this.horizontalFlow ? port.left * this.rectScale + scrolling.clientLeft * scale :
+        port.top * this.rectScale + scrolling.clientTop * scale;
+      return this.horizontalFlow === -1 ? start + this.readingViewport - rect.right * this.rectScale :
+        (this.horizontalFlow ? rect.left : rect.top) * this.rectScale - start;
     }
-    if (this.horizontalFlow === -1) return this.readingViewport - rect.right;
-    return this.horizontalFlow ? rect.left : rect.top;
+    if (this.horizontalFlow === -1) return this.readingViewport - rect.right * this.rectScale;
+    return (this.horizontalFlow ? rect.left : rect.top) * this.rectScale;
   }
 
   private blockSize(rect: DOMRect): number {
-    return this.horizontalFlow ? rect.width : rect.height;
+    return (this.horizontalFlow ? rect.width : rect.height) * this.rectScale;
   }
 
   private scrollAlongFlow(position: number, resetInline = false): void {

@@ -28,7 +28,7 @@ before(async () => {
       '<p id="inline-match">Before <em>Cafe</em><b>\u0301</b>&#xa0;  transac\u00ad<a href="#intro">tion</a>. <mark>Publisher mark</mark>. CAFÉ TRANSACTION again.</p>' +
       '<section id="loose-match">Unwrapped <em>signal</em> tail.</section>' +
       '<div id="nested-match">Before the section.<p>Nested paragraph.</p>Afterward<br/><i>nested phrase</i>.</div>' +
-      '<pre id="code-match">' + 'previous output\n'.repeat(60) + 'x'.repeat(200) + ' exact code match' + '\nlater output'.repeat(10) + '</pre>' +
+      '<pre id="code-match">' + 'previous output\n'.repeat(60) + 'x'.repeat(200) + ' <span id="exact-code-word">exact code match</span>' + '\nlater output'.repeat(10) + '</pre>' +
       '<div id="closed-match"><details><summary>Expandable example </summary>unseen ranged words</details></div>' +
       '<div style="display:none">' + '<p>Publisher-hidden material.</p>'.repeat(96) + '</div>',
   });
@@ -81,7 +81,7 @@ after(async () => {
 
 async function browserReader(t, options = {}) {
   const currentBook = options.book ?? book;
-  const page = await browser.newPage({ viewport: options.viewport ?? { width: 1160, height: 800 } });
+  const page = await (options.browser ?? browser).newPage({ viewport: options.viewport ?? { width: 1160, height: 800 } });
   page.setDefaultTimeout(7000);
   t.after(() => page.close());
   const state = { messages: [], errors: [], requests: [], position: options.position, preferences: undefined, bookmarks: [] };
@@ -719,6 +719,48 @@ test("Search highlights only the selected words across inline markup and normali
   await text.locator("#examples").waitFor();
   assert.equal(await highlight(text.locator("#examples")), "");
   assert.deepEqual(state.errors, []);
+});
+
+test("Zoomed code search centers the painted match in both Chromium zoom modes", async (t) => {
+  // VS Code desktop disables this Blink feature, while browser-hosted VS Code uses the standard behavior.
+  const desktopZoom = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=StandardizedBrowserZoom"],
+  });
+  t.after(() => desktopZoom.close());
+  for (const engine of [browser, desktopZoom]) {
+    const { page, text } = await browserReader(t, { browser: engine, viewport: { width: 820, height: 610 } });
+    await page.locator("#appearance-button").click();
+    await page.locator("#size").fill("150");
+    await page.locator("#appearance-button").click();
+    await page.locator("#search-button").click();
+    const query = page.locator("#search-input");
+    await query.fill("exact code match");
+    await query.press("Enter");
+    const result = page.locator("#search-results button");
+    await result.click();
+    const visible = () => text.locator("#exact-code-word").evaluate((word, scale) => {
+      const box = word.getBoundingClientRect();
+      const root = word.ownerDocument.documentElement;
+      const code = word.closest("pre").getBoundingClientRect();
+      const x = (box.left + box.width / 2) * scale;
+      const y = (box.top + box.height / 2) * scale;
+      return box.top * scale >= 0 && box.bottom * scale <= root.clientHeight &&
+        box.left >= code.left && box.right <= code.right && word.ownerDocument.elementFromPoint(x, y) === word;
+    }, engine === desktopZoom ? 1.5 : 1);
+    assert.ok(await visible(), "the exact words should be visible inside the scrolled code block");
+    await page.setViewportSize({ width: 510, height: 395 });
+    await page.waitForFunction(() => innerWidth === 510);
+    assert.ok(await visible(), "resizing should keep the selected code visible");
+    if (!await page.locator("#sidebar").isVisible()) await page.locator("#search-button").click();
+    await result.click();
+    await page.locator("#sidebar").waitFor({ state: "hidden" });
+    assert.ok(await visible(), "reselecting the result should reveal the whole match on a narrow page");
+    await text.locator("body").evaluate((body) => body.ownerDocument.defaultView.scrollTo(0, 0));
+    await page.waitForFunction(() => document.querySelector("#progress").textContent.includes("0%"));
+    await page.setViewportSize({ width: 690, height: 500 });
+    assert.ok(!await visible(), "resizing after reading elsewhere should keep that passage");
+  }
 });
 
 test("Search follows ruby base text across annotations and can find the reading itself", async (t) => {
