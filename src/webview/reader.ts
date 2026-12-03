@@ -11,7 +11,7 @@ declare function acquireVsCodeApi(): {
 };
 
 type Sidebar = "contents" | "search" | "bookmarks" | "closed";
-type Destination = Target & SurfaceDestination & { focus?: boolean };
+type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1 };
 const vscode = acquireVsCodeApi();
 const saved = vscode.getState();
 const language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
@@ -47,6 +47,8 @@ const progress = byId<HTMLProgressElement>("progress-bar");
 const notice = byId("notice");
 const theme = byId<HTMLSelectElement>("theme");
 const font = byId<HTMLSelectElement>("font");
+const fontFamily = byId<HTMLInputElement>("font-family");
+const fontFamilyLabel = byId("font-family-label");
 const size = byId<HTMLInputElement>("size");
 const spacing = byId<HTMLInputElement>("spacing");
 const publisher = byId<HTMLInputElement>("publisher");
@@ -68,6 +70,8 @@ let lastPosition = position(saved?.position);
 let backStack: Position[] = [];
 let delayedSave: ReturnType<typeof setTimeout> | undefined;
 let scrollFrame = 0;
+let previousScrollTop = 0;
+let lastWheelTurn: { direction: -1 | 1; time: number } | undefined;
 let lastPost = 0;
 let resyncLayout = false;
 let bookmarks: Bookmark[] = [];
@@ -76,6 +80,7 @@ let currentToc: HTMLButtonElement | undefined;
 const indices = new Map<string, number>();
 const mainOrdinals = new Map<string, number>();
 const tocButtons = new Map<string, { fragment?: string; button: HTMLButtonElement }[]>();
+const warmedNeighbors = new Set<string>();
 const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
 const illustrations = new Illustrations();
 const footnotes = new Footnotes({
@@ -137,6 +142,9 @@ function scroll(): void {
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
     if (requested) return;
+    const top = surface.scrollTop;
+    if (!resyncLayout && top !== previousScrollTop) prefetchNeighbor(top < previousScrollTop ? -1 : 1);
+    previousScrollTop = top;
     if (display && sidebarMode === "contents") updateToc(display);
     updateProgress();
     if (!resyncLayout) savePosition();
@@ -235,6 +243,8 @@ function setAppearance(open: boolean): void {
 function renderControls(): void {
   theme.value = prefs.theme;
   font.value = prefs.font;
+  fontFamily.value = prefs.customFont ?? "";
+  fontFamilyLabel.hidden = prefs.font !== "custom" || fontFamily.disabled;
   size.value = String(prefs.size);
   spacing.value = String(prefs.spacing);
   publisher.checked = prefs.publisherStyles;
@@ -245,10 +255,11 @@ function renderControls(): void {
 
 function updateLayoutControls(fixed: boolean): void {
   byId("size-label").textContent = t(fixed ? "zoom" : "size");
-  for (const field of [font, spacing, publisher]) {
+  for (const field of [font, fontFamily, spacing, publisher]) {
     field.disabled = fixed;
     field.title = fixed ? t("fixedTypography") : "";
   }
+  fontFamilyLabel.hidden = fixed || prefs.font !== "custom";
 }
 
 function preserveLayout(change: () => void): void {
@@ -279,6 +290,28 @@ function adjacent(direction: number): SectionLocation | undefined {
     const item = book.sections[index]!;
     if (item.linear) return item;
   }
+}
+
+function prefetchNeighbor(direction: -1 | 1): void {
+  if (document.hidden || frame.hidden || requested || !surface.nearEdge(direction)) return;
+  const neighbor = adjacent(direction);
+  if (!neighbor) return;
+  const key = sectionKey(neighbor);
+  if (warmedNeighbors.has(key)) return;
+  warmedNeighbors.add(key);
+  vscode.postMessage({ type: "prefetchChapter", path: neighbor.path, occurrence: neighbor.occurrence });
+}
+
+function turnAtEdge(direction: -1 | 1): boolean {
+  if (requested) return true;
+  // A brief same-direction guard keeps trackpad momentum from crossing a newly rendered short page.
+  if (lastWheelTurn?.direction === direction && performance.now() - lastWheelTurn.time < 180) return true;
+  const neighbor = adjacent(direction);
+  if (!neighbor) return false;
+  const { path, occurrence } = neighbor;
+  const position = direction < 0 ? { path, occurrence, offset: 0, fraction: 1 } : undefined;
+  loadChapter({ path, occurrence, position, wheelDirection: direction });
+  return true;
 }
 
 function updateNavigation(): void {
@@ -492,9 +525,18 @@ back.addEventListener("click", () => {
 for (const control of [theme, font, size, spacing, publisher]) {
   control.addEventListener("input", () => updateAppearance({
     theme: theme.value, font: font.value, size: size.valueAsNumber, spacing: spacing.valueAsNumber,
-    publisherStyles: publisher.checked,
+    publisherStyles: publisher.checked, customFont: prefs.customFont,
   }));
 }
+function applyFontFamily(): void {
+  if (prefs.font === "custom" && fontFamily.value !== (prefs.customFont ?? "")) {
+    updateAppearance({ ...prefs, customFont: fontFamily.value });
+  }
+}
+fontFamily.addEventListener("change", applyFontFamily);
+fontFamily.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) applyFontFamily();
+});
 byId("reset").addEventListener("click", () => updateAppearance(defaults));
 tocFilter.addEventListener("input", () => {
   const list = toc.firstElementChild;
@@ -579,6 +621,13 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       display = destination;
       requested = undefined;
       surface.show(data.chapter, prefs, book.language, destination);
+      previousScrollTop = surface.scrollTop;
+      lastWheelTurn = destination.wheelDirection === undefined ? undefined :
+        { direction: destination.wheelDirection, time: performance.now() };
+      warmedNeighbors.clear();
+      requestAnimationFrame(() => {
+        if (display === destination) prefetchNeighbor(1);
+      });
       updateLayoutControls(Boolean(data.chapter.viewport));
       stage.setAttribute("aria-busy", "false");
       message.hidden = true;
@@ -633,6 +682,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
 
 void Surface.create(frame, language, {
   scroll,
+  wheelAtEdge: turnAtEdge,
   key,
   inspect: (image, opener) => {
     if (!requested) illustrations.show(image, opener);

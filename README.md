@@ -1,4 +1,4 @@
-<p align="center"><img src="media/icon.png" width="52" height="52" alt=""></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/media/icon.png" width="52" height="52" alt=""></p>
 
 <h1 align="center">Spine EPUB Reader</h1>
 
@@ -8,17 +8,17 @@
 
 <p align="center">
   <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
-  <a href="#development">Development</a> · <a href="README_zh.md" lang="zh-CN">简体中文</a>
+  <a href="#development">Development</a> · <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_zh.md" lang="zh-CN">简体中文</a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/reader.png">
-    <img src="docs/reader-demo.webp" width="960" alt="A VS Code recording of Spine opening a footnote, finding a passage, and saving a bookmark">
+    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="960" alt="A VS Code recording of Spine opening a footnote, finding a passage, and saving a bookmark">
   </picture>
 </p>
 
-<p align="center"><sub>Recorded in VS Code. Open a footnote, find a passage, and bookmark it. <a href="docs/reader.png">Still image</a></sub></p>
+<p align="center"><sub>Recorded in VS Code. Open a footnote, find a passage, and bookmark it. <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">Still image</a></sub></p>
 
 ## Install
 
@@ -50,20 +50,20 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 - **Find your way through the book.** When Contents starts closed, the chapter list and printed page menu are built the first time you open it. Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book, copy them as Markdown grouped by chapter, and resume at the last paragraph across sessions.
 - **Inspect illustrations in a split editor.** Choose **Enlarge** beside an embedded raster image to see its caption and zoom in. Tab to the image view and use the arrow keys to pan, then press Esc to return to the page.
-- **Set your reading type.** Adjust the theme, font, size, and spacing, or keep the book’s styles.
+- **Set your reading type.** Keep the book’s typography or choose a serif, sans-serif, or installed font under **Appearance → Text font**. Theme, type size, and line spacing can be adjusted independently.
 
 | Action | Shortcut |
 | --- | --- |
 | Find text in the book | **Ctrl+F** or **Cmd+F** |
 | Step through results from the search field | **Enter** or **Shift+Enter** after matches appear |
-| Previous or next chapter | **Left** or **Right** with the page focused, following the book’s reading direction |
+| Previous or next page | Scroll past the top or bottom, or press **Left** or **Right** with the text focused |
 | Close the current illustration, footnote, appearance panel, or sidebar | **Esc** |
 
 If the EPUB repeats a chapter in its reading order, each occurrence has its own progress and bookmarks. Book links open the first occurrence in the main reading order.
 
 Spine reads the book index first and loads chapters with their assets on demand. It supports **DRM-free EPUB 2 and 3** up to **160 MiB**, with scrolling chapters and zoom for basic single-page fixed layouts. Pagination, spreads, audio, video, and media overlays are outside the current scope.
 
-If a chapter cannot load, retry it from the reading pane or continue to the next chapter.
+Spine prepares the adjacent chapter as you approach the edge. Scrolling upward across an edge resumes at the end of the previous page. If a chapter cannot load, retry it from the reading pane or continue to the next page.
 
 Books open read-only. Progress, bookmarks, and appearance preferences stay with the VS Code extension host. Book scripts and remote embeds are blocked. External HTTP and HTTPS links open in your browser when activated. The extension has no telemetry.
 

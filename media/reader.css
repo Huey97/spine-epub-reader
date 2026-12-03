@@ -97,7 +97,7 @@ button:disabled { opacity: .45; }
 #toc .toc-group { display: block; color: var(--muted); }
 #toc button[aria-current="location"] { color: var(--accent); background: var(--hover); font-weight: 600; }
 #search-form, #publisher-pages { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
-#search-form input, #toc-filter, select {
+#search-form input, #toc-filter, #font-family, select {
   min-width: 0;
   padding: 5px 7px;
   border: 1px solid var(--rule);

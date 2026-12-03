@@ -160,7 +160,11 @@ test("Renders Chinese text, inline math, embedded image and publisher CSS", asyn
   assert.equal(await text.locator("ruby rt").innerText(), "yí zhì xìng");
   assert.equal(await text.locator("#intro").evaluate((node) => getComputedStyle(node).fontStyle), "italic");
   assert.match(await text.locator("body").evaluate((node) => getComputedStyle(node).fontFamily), /^Georgia/);
-  assert.equal(await text.locator("body").evaluate((node) => getComputedStyle(node).lineHeight), "30.6px");
+  const authoredSpacing = await text.locator("body").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+  });
+  assert.ok(Math.abs(authoredSpacing - 1.8) < 0.001);
   assert.equal(await text.locator("#broken-figure").innerText(), "插图无法加载 · Missing chart");
   assert.equal(await text.locator("body").getAttribute("data-script-ran"), null);
   assert.equal(state.requests.some((url) => url.startsWith("https://example.invalid")), false);
@@ -241,6 +245,40 @@ test("Reading fonts follow passage language and keep highlighted technical text 
   }
   await page.locator("#font").selectOption("book");
   assert.deepEqual(await families(), original);
+});
+
+test("An installed font can be chosen without losing book styles or the current paragraph", async (t) => {
+  const { page, text, state } = await browserReader(t, { book: contrastBook });
+  const paragraph = text.locator("#para-18");
+  const originalCodeFont = await text.locator("#sample-code").evaluate((node) => getComputedStyle(node).fontFamily);
+  await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.waitForFunction(() => {
+    const chapter = document.querySelector("#chapter")?.contentDocument;
+    return Math.abs(chapter?.querySelector("#para-18")?.getBoundingClientRect().top ?? 999) < 55;
+  });
+  await page.locator("#appearance-button").click();
+  await page.locator("#font").selectOption("custom");
+  const family = page.getByRole("textbox", { name: "Font family" });
+  await family.fill("DejaVu Serif");
+  await family.press("Enter");
+  assert.match(await paragraph.evaluate((node) => getComputedStyle(node).fontFamily), /^"DejaVu Serif", system-ui/);
+  assert.equal(await text.locator("#sample-code").evaluate((node) => getComputedStyle(node).fontFamily), originalCodeFont);
+  assert.ok(Math.abs(await paragraph.evaluate((node) => node.getBoundingClientRect().top)) < 55);
+  assert.equal(await text.locator("#intro").evaluate((node) => getComputedStyle(node).fontStyle), "italic");
+  assert.equal(state.preferences.customFont, "DejaVu Serif");
+
+  await page.reload();
+  await paragraph.waitFor({ state: "visible" });
+  assert.match(await paragraph.evaluate((node) => getComputedStyle(node).fontFamily), /^"DejaVu Serif"/);
+  await page.locator("#appearance-button").click();
+  await page.locator("#publisher").uncheck();
+  await page.locator("#font").selectOption("book");
+  assert.match(await paragraph.evaluate((node) => getComputedStyle(node).fontFamily), /^system-ui/);
+  const defaultSpacing = await text.locator("body").evaluate((node) => {
+    const style = getComputedStyle(node);
+    return parseFloat(style.lineHeight) / parseFloat(style.fontSize);
+  });
+  assert.ok(Math.abs(defaultSpacing - 1.6) < 0.001);
 });
 
 test("Responsive images recover when a resize makes a local source available again", async (t) => {
@@ -835,6 +873,32 @@ test("Chapter arrow shortcuts preserve sidebar focus and work in the reading are
   await page.keyboard.press("ArrowRight");
   await text.locator("#examples").waitFor();
   assert.equal(state.messages.filter((entry) => entry.type === "chapter" && entry.path === paths.second).length, 1);
+});
+
+test("Wheel scrolling preloads the next page, crosses once, and returns to the previous page end", async (t) => {
+  const { page, text, state } = await browserReader(t, { delay: 250 });
+  const chapterBox = await page.locator("#chapter").boundingBox();
+  await page.mouse.move(chapterBox.x + chapterBox.width / 2, chapterBox.y + chapterBox.height / 2);
+  await page.mouse.wheel(0, 100000);
+  await page.waitForFunction(() => {
+    const scrolling = document.querySelector("#chapter").contentDocument.scrollingElement;
+    return scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop <= 2;
+  });
+  await page.waitForFunction(() => document.querySelector("#progress-bar").value >= 24);
+  assert.ok(state.messages.some(({ type, path }) => type === "prefetchChapter" && path === paths.second));
+  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, 1);
+
+  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 120);
+  await text.locator("#examples").waitFor();
+  assert.equal(state.messages.filter(({ type, path }) => type === "chapter" && path === paths.second).length, 1);
+  assert.equal(await page.getByRole("button", { name: "Previous page" }).isEnabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Next page" }).isEnabled(), true);
+
+  await page.mouse.wheel(0, -120);
+  await text.locator("#start").waitFor();
+  assert.ok(await text.locator("html").evaluate((root) => root.scrollHeight - root.clientHeight - scrollY <= 2));
+  assert.deepEqual(state.errors, []);
 });
 
 test("Rapid navigation discards stale chapter responses and fits fixed pages", async (t) => {

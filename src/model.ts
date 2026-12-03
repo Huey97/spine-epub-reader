@@ -73,25 +73,32 @@ export interface SearchHit {
 
 export interface Preferences {
   theme: "auto" | "light" | "sepia" | "dark";
-  font: "book" | "serif" | "sans";
+  font: "book" | "serif" | "sans" | "custom";
+  customFont?: string;
   size: number;
   spacing: number;
   publisherStyles: boolean;
 }
 
+export const maxFontFamilyLength = 100;
+
 export const defaults: Preferences = {
   theme: "auto",
   font: "book",
   size: 100,
-  spacing: 1.7,
+  spacing: 1.6,
   publisherStyles: true,
 };
 
 export function preferences(value: unknown): Preferences {
   const item = value as Partial<Preferences> | null | undefined;
+  const customFont = typeof item?.customFont === "string"
+    ? item.customFont.slice(0, maxFontFamilyLength).replace(/[\x00-\x1f\x7f]/g, " ").trim()
+    : "";
   return {
     theme: item?.theme === "light" || item?.theme === "sepia" || item?.theme === "dark" ? item.theme : "auto",
-    font: item?.font === "sans" || item?.font === "serif" ? item.font : "book",
+    font: item?.font === "sans" || item?.font === "serif" || item?.font === "custom" ? item.font : "book",
+    ...(customFont ? { customFont } : {}),
     size: bounded(item?.size, 75, 200, defaults.size),
     spacing: bounded(item?.spacing, 1.35, 2.15, defaults.spacing),
     publisherStyles: typeof item?.publisherStyles === "boolean" ? item.publisherStyles : defaults.publisherStyles,
@@ -137,6 +144,7 @@ export class BookError extends Error {
 export type FromReader =
   | { type: "ready" }
   | ({ type: "chapter"; id: number } & SectionLocation)
+  | ({ type: "prefetchChapter" } & SectionLocation)
   | { type: "footnote"; path: string; id: number }
   | { type: "saveBookmark"; position: Position; label: string }
   | { type: "removeBookmark"; id: string }

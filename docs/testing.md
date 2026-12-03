@@ -53,6 +53,8 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 
 ## 复测命令
 
+0.4.1 的桌面回归直接从已安装扩展的详情页解码图标和演示，并检查静态图与中文文档入口。另用真实滚轮在正文双向跨页，验证向上返回时定位到上一页末尾。正文测试验证 Office Viewer 的系统字体、13 pt 和 1.6 行距方案，以及原书样式和系统已安装字体的切换。 [Office Viewer 排版设置](https://github.com/cweijan/vscode-office/blob/main/src/react/view/epub/epubConfig.ts#L10-L35)
+
 ```sh
 npm ci
 npm test

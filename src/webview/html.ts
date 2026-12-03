@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { maxFontFamilyLength } from "../model";
 import { translate, type Label, type Language } from "./strings";
 
 interface ViewOptions {
@@ -62,7 +63,11 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       <select id="font">
         <option value="book">${t("bookFont")}</option><option value="serif">${t("serif")}</option>
         <option value="sans">${t("sans")}</option>
+        <option value="custom">${t("customFont")}</option>
       </select>
+    </label>
+    <label id="font-family-label" hidden>${t("fontFamily")}
+      <input id="font-family" type="text" maxlength="${maxFontFamilyLength}" placeholder="${t("installedFont")}" autocomplete="off" spellcheck="false">
     </label>
     <label><span id="size-label">${t("size")}</span>
       <input id="size" type="range" min="75" max="200" step="5">

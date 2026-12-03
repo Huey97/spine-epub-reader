@@ -142,6 +142,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     let disposed = false;
     let generation = 0;
     let loadingChapter = false;
+    let warmingChapter = false;
     let requestedChapter: (SectionLocation & { id: number; generation: number }) | undefined;
     let searchController: AbortController | undefined;
     let latestFootnote = -1;
@@ -204,6 +205,18 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             if (typeof message.path !== "string" || !book.has(message.path, message.occurrence) || !Number.isSafeInteger(message.id)) return;
             requestedChapter = { path: message.path, occurrence: message.occurrence, id: message.id, generation: requestGeneration };
             await pumpChapters(book);
+            break;
+          case "prefetchChapter":
+            if (warmingChapter || loadingChapter || typeof message.path !== "string" ||
+                !book.has(message.path, message.occurrence)) return;
+            warmingChapter = true;
+            try {
+              await book.chapter(message.path, message.occurrence);
+            } catch {
+              // The normal chapter request will report unavailable content.
+            } finally {
+              warmingChapter = false;
+            }
             break;
           case "footnote": {
             if (typeof message.path !== "string" || !book.has(message.path) || !Number.isSafeInteger(message.id)) return;

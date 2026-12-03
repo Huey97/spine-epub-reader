@@ -92,6 +92,30 @@ test("A recreated Webview cannot receive a footnote response from the previous s
   ]);
 });
 
+test("Prefetch warms one chapter without sending its content to the Webview", async (t) => {
+  const { receive, messages, book } = await readerHost(t);
+  const visited = [];
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const chapter = book.chapter.bind(book);
+  book.chapter = async (path) => {
+    visited.push(path);
+    started.resolve();
+    await finish.promise;
+    return chapter(path);
+  };
+  await receive({ type: "ready" });
+  const prefetch = receive({ type: "prefetchChapter", path: paths.second });
+  await started.promise;
+  await receive({ type: "prefetchChapter", path: paths.fixed });
+  finish.resolve();
+  await prefetch;
+  assert.deepEqual(visited, [paths.second]);
+  assert.equal(messages.some(({ type }) => type === "chapter"), false);
+  await receive({ type: "chapter", path: paths.second, id: 1 });
+  assert.equal(messages.at(-1).chapter.path, paths.second);
+});
+
 test("Search delivers an early passage while the next chapter is blocked and discards cancelled work", async (t) => {
   const { receive, messages, book } = await readerHost(t);
   const secondStarted = Promise.withResolvers();

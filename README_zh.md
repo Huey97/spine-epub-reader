@@ -1,4 +1,4 @@
-<p align="center"><img src="media/icon.png" width="52" height="52" alt=""></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/media/icon.png" width="52" height="52" alt=""></p>
 
 <h1 align="center">Spine EPUB Reader</h1>
 
@@ -8,17 +8,17 @@
 
 <p align="center">
   <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">下载 VSIX</a> · <a href="#为什么选-spine">为什么选 Spine</a> · <a href="#阅读">阅读</a> ·
-  <a href="#开发">开发</a> · <a href="README.md" lang="en">English</a>
+  <a href="#开发">开发</a> · <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README.md" lang="en">English</a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/reader.png">
-    <img src="docs/reader-demo.webp" width="960" alt="Spine 在 VS Code 中预览脚注、搜索段落并保存书签的演示">
+    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">
+    <img src="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader-demo.webp" width="960" alt="Spine 在 VS Code 中预览脚注、搜索段落并保存书签的演示">
   </picture>
 </p>
 
-<p align="center"><sub>VS Code 实录，展示脚注预览、全文查找和书签。 <a href="docs/reader.png">查看静态图</a></sub></p>
+<p align="center"><sub>VS Code 实录，展示脚注预览、全文查找和书签。 <a href="https://raw.githubusercontent.com/Huey97/spine-epub-reader/main/docs/reader.png">查看静态图</a></sub></p>
 
 ## 安装
 
@@ -50,20 +50,20 @@
 - **浏览长目录与正文引用。** 目录面板初始收起时，首次打开才生成章节列表和书籍页码菜单。筛选目录时保留上级标题。点击指向折叠示例的引用，会展开示例并定位到对应内容。
 - **就地查看注释和保存书签。** 标注的脚注可以在正文上方预览。每本书支持 100 个书签，可按章节复制为 Markdown。重开书籍时从上次阅读的段落继续。
 - **在分屏中看清插图。** 点击内嵌位图旁的 **放大** 查看图注与细节。按 Tab 进入插图查看区，用方向键平移，按 Esc 回到正文。
-- **调整阅读排版。** 可调整主题、字体、字号和行距，也可保留原书样式。
+- **调整阅读排版。** 可以保留原书字体，也可以在 **排版 → 正文字体** 选择衬线、无衬线或输入系统已安装的字体。主题、字号和行距都可独立调整。
 
 | 操作 | 快捷键 |
 | --- | --- |
 | 搜索全书 | **Ctrl+F** 或 **Cmd+F** |
 | 在搜索框里切换结果 | 匹配结果出现后按 **Enter** 或 **Shift+Enter** |
-| 上一章或下一章 | 焦点在正文时按 **左方向键** 或 **右方向键**，遵循书籍阅读方向 |
+| 上一页或下一页 | 继续向上或向下滚过页面边缘，也可在正文中按 **左方向键** 或 **右方向键** |
 | 关闭当前插图、脚注、排版面板或侧栏 | **Esc** |
 
 如果 EPUB 在阅读顺序中重复列出同一章，每次出现都会独立记录进度和书签。书内链接跳转到正文阅读顺序中首次出现的位置。
 
 Spine 先读取书籍索引，再按需加载章节和资源。支持不超过 **160 MiB** 的**无 DRM EPUB 2 和 EPUB 3**，可按章滚动，基础单页固定版式可缩放。分页、固定双页版式、音视频和媒体叠加超出当前版本的范围。
 
-章节加载失败时，可直接在阅读区重试，也可继续阅读下一章。
+Spine 会在接近页面边缘时准备相邻章节。向上滚过页首时，会接续到上一页末尾。章节加载失败时可在阅读区重试，也可继续阅读下一页。
 
 EPUB 以只读方式打开。阅读进度、书签和排版偏好由 VS Code 扩展宿主保存在本地。扩展会阻止书内脚本和远程嵌入资源，点击外部 HTTP 或 HTTPS 链接会在浏览器打开。扩展没有遥测。
 

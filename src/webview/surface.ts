@@ -1,10 +1,10 @@
-import type { Chapter, Position, Preferences, Target } from "../model";
+import { defaults, type Chapter, type Position, type Preferences, type Target } from "../model";
 import type { Illustration } from "./illustrations";
 import { findSearchRanges } from "./search-highlight";
 import { translate, type Language } from "./strings";
 
 const serif = 'Charter, "Bitstream Charter", "Source Serif 4", Georgia, var(--spine-cjk-serif, serif)';
-const sans = 'system-ui, var(--spine-cjk-sans, sans-serif)';
+const sans = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, var(--spine-cjk-sans, sans-serif)';
 const monospace = '"Cascadia Code", "SFMono-Regular", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
 const prose = ':is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, figcaption, span, [lang]))' +
   ':not(:where(pre, code, kbd, samp, pre *, code *, kbd *, samp *, svg, svg *, math, math *))';
@@ -55,7 +55,8 @@ html, body { margin: 0; }
   min-width: 0 !important;
   zoom: var(--spine-zoom, 1);
 }
-:where(:root:not([data-spine-fixed]) body) { font-family: ${serif}; font-size: 17px; line-height: 1.7; }
+:root:not([data-spine-fixed]) body:where(:lang(zh), :lang(ja), :lang(ko)) { max-width: 42ic !important; }
+:where(:root:not([data-spine-fixed]) body) { font-family: ${sans}; font-size: 13pt; line-height: ${defaults.spacing}; }
 :where(:root:not([data-spine-fixed])) :where(p, ul, ol, dl, blockquote, pre, table, figure) { margin-block: 0 1.05em; }
 :where(:root:not([data-spine-fixed])) :where(h1, h2, h3, h4, h5, h6) { line-height: 1.2; margin: 1.25em 0 .55em; text-wrap: balance; }
 :root:not([data-spine-fixed]) body > :first-child { margin-block-start: 0; }
@@ -76,6 +77,9 @@ html, body { margin: 0; }
 :where(a[href]:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
 :root[data-spine-font="serif"]:not([data-spine-fixed]) ${prose} { font-family: ${serif} !important; }
 :root[data-spine-font="sans"]:not([data-spine-fixed]) ${prose} { font-family: ${sans} !important; }
+:root[data-spine-font="custom"]:not([data-spine-fixed]) ${prose} {
+  font-family: var(--spine-custom-font), ${sans} !important;
+}
 :root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
   line-height: var(--spine-leading) !important;
 }
@@ -137,6 +141,7 @@ const frameHtml = `<!doctype html><html><head><meta charset="utf-8">
 
 interface Callbacks {
   scroll?: () => void;
+  wheelAtEdge?: (direction: -1 | 1) => boolean;
   link: (value: Target | string, noteOpener?: Element) => void;
   key: (event: KeyboardEvent) => void;
   dismiss?: () => void;
@@ -183,6 +188,15 @@ export class Surface {
     this.sheets = this.doc.querySelector("#book-styles")!;
     this.inspect = calls.inspect;
     if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
+    const turn = calls.wheelAtEdge;
+    if (turn) this.doc.addEventListener("wheel", (event) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const direction = event.deltaY < 0 ? -1 : 1;
+      if (this.distanceToEdge(direction) > 2 || this.hasSelection()) return;
+      if (this.canScrollInside(event.target, direction)) return;
+      if (turn(direction)) event.preventDefault();
+    }, { passive: false });
     this.doc.addEventListener("toggle", (event) => {
       if ((event.target as Element).localName === "details" && this.chapter) {
         this.refreshMarkers();
@@ -290,7 +304,7 @@ export class Surface {
     this.frame.hidden = false;
     this.apply(prefs);
     this.jump(destination);
-    if (destination.fragment || destination.position?.block !== undefined || destination.hit !== undefined) {
+    if (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined) {
       const version = this.layoutVersion;
       const initial = this.scrollTop;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
@@ -397,8 +411,12 @@ export class Surface {
     root.toggleAttribute("data-spine-fixed", Boolean(fixed));
     root.toggleAttribute("data-spine-contrast", contrast);
     if (prefs.font === "book") root.removeAttribute("data-spine-font");
-    else root.setAttribute("data-spine-font", prefs.font);
-    root.toggleAttribute("data-spine-spacing", prefs.spacing !== 1.7);
+    else root.setAttribute("data-spine-font", prefs.font === "custom" && !prefs.customFont ? "sans" : prefs.font);
+    if (prefs.font === "custom" && prefs.customFont && !fixed) {
+      root.style.setProperty("--spine-custom-font", `"${prefs.customFont.replace(/["\\]/g, "\\$&")}"`);
+    }
+    const customSpacing = prefs.spacing !== defaults.spacing;
+    root.toggleAttribute("data-spine-spacing", customSpacing);
 
     for (const element of [root, this.doc.body, ...this.doc.querySelectorAll<HTMLElement>(`[data-spine-style], [data-spine-revealed], [${adjustedOpacity}]`)]) {
       const style = element.getAttribute("data-spine-style");
@@ -416,7 +434,7 @@ export class Surface {
       }
       if (!fixed && element.namespaceURI === htmlNamespace) {
         if (prefs.font !== "book") element.style.removeProperty("font-family");
-        if (prefs.spacing !== 1.7) element.style.removeProperty("line-height");
+        if (customSpacing) element.style.removeProperty("line-height");
       }
       if (element.hasAttribute("data-spine-revealed")) element.style.setProperty("display", "block", "important");
     }
@@ -588,6 +606,28 @@ export class Surface {
   }
 
   get scrollTop(): number { return this.doc.scrollingElement?.scrollTop ?? 0; }
+
+  private distanceToEdge(direction: -1 | 1): number {
+    return direction < 0 ? this.scrollTop : this.maxScroll - this.scrollTop;
+  }
+
+  nearEdge(direction: -1 | 1): boolean {
+    return this.distanceToEdge(direction) <= this.doc.documentElement.clientHeight;
+  }
+
+  private canScrollInside(target: EventTarget | null, direction: -1 | 1): boolean {
+    if (!(target instanceof this.win.Element)) return false;
+    if (target.closest("input, select, textarea, [contenteditable]")) return true;
+    for (let element: Element | null = target; element && element !== this.doc.body; element = element.parentElement) {
+      const bottom = element.scrollHeight - element.clientHeight;
+      if (bottom <= 2) continue;
+      const style = this.win.getComputedStyle(element);
+      if (!/^(auto|scroll|overlay)$/.test(style.overflowY)) continue;
+      const distance = direction < 0 ? element.scrollTop : bottom - element.scrollTop;
+      if (distance > 2 || style.overscrollBehaviorY !== "auto") return true;
+    }
+    return false;
+  }
 
   private get maxScroll(): number {
     const scrolling = this.doc.scrollingElement;

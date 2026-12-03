@@ -156,6 +156,62 @@ test("VS Code CLI installs the release VSIX in a clean profile", { skip: !cli, t
   await profile(t);
 });
 
+test("The installed extension details decode the README icon and recording",
+  { skip: !desktop, timeout: 60_000 }, async (t) => {
+    const isolate = await profile(t);
+    const { page } = await launch(isolate);
+    await page.keyboard.press("Control+Shift+x");
+    await page.locator(".extensions-viewlet .extension-list-item").filter({ hasText: "Spine EPUB Reader" }).click();
+
+    const recording = /^A VS Code recording of Spine/;
+    const readme = await waitFor(async () => {
+      for (const frame of page.frames()) {
+        if (await frame.getByAltText(recording).count().catch(() => 0)) return frame;
+      }
+    }, "The installed extension README did not open");
+
+    for (const [artwork, filename] of [
+      [readme.locator('img[alt=""]').first(), "icon.png"],
+      [readme.getByAltText(recording), "reader-demo.webp"],
+    ]) {
+      const source = await artwork.getAttribute("src");
+      assert.ok(source?.startsWith("https://") && new URL(source).pathname.endsWith("/" + filename),
+        `Extension details could not load ${filename} from a public HTTPS URL`);
+      const loaded = await artwork.evaluate(async (image) => {
+        await image.decode();
+        return image.naturalWidth > 0 && image.naturalHeight > 0;
+      });
+      assert.ok(loaded, `Extension details could not decode ${filename}`);
+    }
+    for (const [label, path] of [["Still image", "/docs/reader.png"], ["简体中文", "/README_zh.md"]]) {
+      const url = new URL(await readme.getByRole("link", { name: label, exact: true }).getAttribute("href"));
+      assert.equal(url.protocol, "https:");
+      assert.ok(url.pathname.endsWith(path));
+    }
+  },
+);
+
+test("VS Code mouse scrolling crosses a page edge in both directions",
+  { skip: !desktop, timeout: 60_000 }, async (t) => {
+    const isolate = await profile(t);
+    const filename = "Continuous reading.epub";
+    await writeFixture(join(isolate.workspace, filename));
+    const { page } = await launch(isolate);
+    await fileInQuickOpen(page, filename);
+    const reader = await readerFrame(page);
+    const text = reader.frameLocator("#chapter");
+    await text.locator("#start").evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    const box = await reader.locator("#chapter").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 160);
+    await text.locator("#examples").waitFor();
+    await reader.getByRole("button", { name: "Previous page", exact: true }).waitFor();
+    await page.mouse.wheel(0, -160);
+    await text.locator("#start").waitFor();
+    assert.ok(await text.locator("html").evaluate((root) => root.scrollHeight - root.clientHeight - scrollY <= 2));
+  },
+);
+
 test("VS Code desktop keeps workspace search available from the EPUB text and toolbar",
   { skip: !desktop, timeout: 45_000 }, async (t) => {
     const isolate = await profile(t);

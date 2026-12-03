@@ -13,13 +13,9 @@ npm run test:ui
 npm run package
 ```
 
-上述脚本生成保留相对链接的本地 VSIX。正式发布包从同一源码和仓库信息生成。将 `main` 换成实际的 GitHub 分支名，例如在 README 和截图已发布后运行以下命令。
+上述脚本根据 `package.json` 的 `repository` 将 README 的 Markdown 相对链接转换为仓库链接。README 的 HTML 图片和跨语言导航使用公开 HTTPS 地址，安装 VSIX 后也可在 VS Code 的扩展详情页加载演示。
 
-```sh
-npx vsce package --no-dependencies --githubBranch main -o release/
-```
-
-VSIX 包内有阅读器、元数据、双语 README、截图、图标、许可证和第三方声明。用干净的 VS Code 用户配置安装最终 VSIX，并检查扩展 ID、版本以及 EPUB 的默认编辑器设置。
+VSIX 包内有阅读器、元数据、双语 README、截图、图标、许可证和第三方声明。用干净的 VS Code 用户配置安装最终 VSIX，并检查扩展 ID、版本、详情页图片和 EPUB 的默认编辑器设置。
 
 ## 上传
 

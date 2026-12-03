@@ -2,9 +2,13 @@
   "name": "spine-epub-reader",
   "displayName": "Spine EPUB Reader",
   "description": "%extension.description%",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "spine-local",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Huey97/spine-epub-reader.git"
+  },
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -75,7 +79,7 @@
     "check": "tsc --noEmit",
     "test": "npm run check && npm run build && node --test test/core.test.mjs test/host.test.mjs",
     "test:ui": "npm run build && node --test test/webview.test.mjs",
-    "package": "node -e \"require('node:fs').mkdirSync('release', { recursive: true })\" && vsce package --no-dependencies --allow-missing-repository --no-rewrite-relative-links -o release/",
+    "package": "node -e \"require('node:fs').mkdirSync('release', { recursive: true })\" && vsce package --no-dependencies -o release/",
     "vscode:prepublish": "npm run check && npm run build",
     "test:integration": "node --test test/integration.test.mjs"
   },
