@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { compileFunction } from "node:vm";
+import { marked } from "marked";
 import { paths, repeatedSpineEntries, writeFixture } from "./fixtures.mjs";
 
 const bundle = new URL("../dist/extension.cjs", import.meta.url);
@@ -77,6 +78,11 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
     assert.deepEqual(menu, [...files].map(([language, target]) => [language,
       language === locale ? undefined : repository + target,
     ]), `${file} language links`);
+    marked.walkTokens(marked.lexer(markdown), (token) => {
+      if (token.type === "text" && !token.tokens) {
+        assert.doesNotMatch(token.text, /\*\*/, `${file} has visible Markdown emphasis delimiters`);
+      }
+    });
   }
 });
 
