@@ -50,6 +50,8 @@ VS Code 1.106.3 on one Linux x64 host, using the same 74.3 MiB EPUB with 72 illu
 
 These are single-run measurements for each build, with separate VS Code profiles on the same host. A dash indicates a timing we did not measure. [Test setup and additional results](docs/testing.md#051-性能对照)
 
+In a separate Node.js benchmark on that book, the first search batch arrived in **0.2 ms median** and the full scan finished in **12.9 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
+
 ## Install
 
 Use **VS Code 1.106+** with a Node.js extension host.
