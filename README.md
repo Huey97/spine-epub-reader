@@ -8,7 +8,16 @@
 
 <p align="center">
   <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
-  <a href="#development">Development</a> · <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_zh.md" lang="zh-CN">简体中文</a>
+  <a href="#development">Development</a>
+</p>
+
+<p align="center">
+  <strong lang="en">English</strong> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_zh.md" lang="zh-CN">简体中文</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_ja.md" lang="ja">日本語</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_ko.md" lang="ko">한국어</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_fr.md" lang="fr">Français</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_de.md" lang="de">Deutsch</a>
 </p>
 
 <p align="center">
@@ -36,6 +45,8 @@ Use **VS Code 1.106+** with a Node.js extension host.
 1. Download `spine-epub-reader-*.vsix` from [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest).
 2. Run **Extensions: Install from VSIX…** in the Command Palette and select the file.
 3. Open an `.epub` from the Explorer or run **Spine EPUB Reader: Open EPUB…**.
+
+After installation, **Spine EPUB Reader: Open Guide** opens this guide in your VS Code display language. English, 简体中文, 日本語, 한국어, Français, and Deutsch are available.
 
 If another extension is your EPUB default, use **Open with Spine EPUB Reader** from the Explorer or **Reopen Editor With… → Spine EPUB Reader** from an open tab. To make Spine your default, add this to VS Code settings.
 

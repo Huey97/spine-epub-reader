@@ -1,0 +1,6 @@
+{
+  "extension.description": "VS Code のタブで EPUB を読めます。書籍全体の検索、脚注のプレビュー、しおり、文字組みの調整に対応しています。",
+  "command.open": "EPUB を開く…",
+  "command.openFile": "Spine EPUB Reader で開く",
+  "command.openGuide": "使い方ガイドを開く"
+}

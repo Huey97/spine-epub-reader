@@ -57,12 +57,12 @@ async function waitFor(check, reason, timeout = 20_000) {
   throw new Error(reason);
 }
 
-async function launch(isolate, extraArgs = []) {
+async function launch(isolate, extraArgs = [], locale = "en") {
   let log = "";
   let endpoint;
   const process = spawn(desktop, [
     ...isolate.args, "--remote-debugging-port=0", "--disable-gpu", "--no-sandbox",
-    "--disable-dev-shm-usage", "--new-window", "--locale=en", ...extraArgs, isolate.workspace,
+    "--disable-dev-shm-usage", "--new-window", `--locale=${locale}`, ...extraArgs, isolate.workspace,
   ], { stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [process.stdout, process.stderr]) stream.on("data", (data) => {
     log = (log + data).slice(-12_000);
@@ -155,6 +155,67 @@ function summary(values) {
 test("VS Code CLI installs the release VSIX in a clean profile", { skip: !cli, timeout: 45_000 }, async (t) => {
   await profile(t);
 });
+
+test("Open Guide previews the packaged manual in each VS Code display language",
+  { skip: !desktop, timeout: 120_000 }, async (t) => {
+    const isolate = await profile(t);
+    const settings = await readFile(join(isolate.user, "User", "settings.json"));
+    const cases = [
+      ["en", "Open Guide", "Why Spine"],
+      ["zh-cn", "打开使用指南", "为什么选 Spine"],
+      ["ja", "使い方ガイドを開く", "Spine の特長"],
+      ["ko", "사용 안내서 열기", "Spine의 장점"],
+      ["fr", "Ouvrir le guide", "Pourquoi Spine"],
+      ["de", "Leitfaden öffnen", "Warum Spine"],
+    ];
+    for (const [locale, title, section] of cases) {
+      const user = join(isolate.user, "guide-" + locale);
+      await mkdir(join(user, "User"), { recursive: true });
+      await writeFile(join(user, "User", "settings.json"), settings);
+      if (locale !== "en") {
+        // A blank core translation keeps workbench labels stable while VS Code
+        // resolves the actual extension display language.
+        const translation = join(user, "core-translation.json");
+        await writeFile(translation, JSON.stringify({ contents: {} }));
+        await writeFile(join(user, "argv.json"), JSON.stringify({ locale }));
+        await writeFile(join(user, "languagepacks.json"), JSON.stringify({
+          [locale]: {
+            hash: "spine-guide-test",
+            extensions: [{ extensionIdentifier: { id: "spine-test.localization" }, version: "1.0.0" }],
+            translations: { vscode: translation },
+          },
+        }));
+      }
+      const { page, stop } = await launch({
+        ...isolate,
+        args: ["--user-data-dir", user, ...isolate.args.slice(2)],
+      }, [], locale);
+      try {
+        await command(page, title);
+        try {
+          await waitFor(async () => {
+            for (const frame of page.frames()) {
+              if (await frame.getByRole("heading", { name: section, exact: true }).count().catch(() => 0)) return true;
+            }
+          }, `The ${locale} guide did not open in the Markdown preview`, 10_000);
+          t.diagnostic(`Verified ${locale} guide`);
+        } catch (error) {
+          t.diagnostic(JSON.stringify({
+            locale,
+            workbenchLocale: await page.evaluate(() => [document.documentElement.lang, globalThis._VSCODE_NLS_LANGUAGE]),
+            languagePacks: await readFile(join(user, "languagepacks.json"), "utf8").catch(() => ""),
+            headings: await Promise.all(page.frames().map((frame) => frame.locator("h2").allTextContents().catch(() => []))),
+            notifications: await page.locator(".notification-toast").allTextContents(),
+            tabs: await page.locator(".tabs-container .tab").allTextContents(),
+          }));
+          throw error;
+        }
+      } finally {
+        await stop();
+      }
+    }
+  },
+);
 
 test("The installed extension details decode the README icon and recording",
   { skip: !desktop, timeout: 60_000 }, async (t) => {

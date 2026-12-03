@@ -56,6 +56,11 @@
       {
         "command": "spine-epub.openFile",
         "title": "%command.openFile%"
+      },
+      {
+        "command": "spine-epub.openGuide",
+        "title": "%command.openGuide%",
+        "category": "Spine EPUB Reader"
       }
     ],
     "menus": {

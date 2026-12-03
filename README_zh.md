@@ -8,7 +8,16 @@
 
 <p align="center">
   <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">下载 VSIX</a> · <a href="#为什么选-spine">为什么选 Spine</a> · <a href="#阅读">阅读</a> ·
-  <a href="#开发">开发</a> · <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README.md" lang="en">English</a>
+  <a href="#开发">开发</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README.md" lang="en">English</a> ·
+  <strong lang="zh-CN">简体中文</strong> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_ja.md" lang="ja">日本語</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_ko.md" lang="ko">한국어</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_fr.md" lang="fr">Français</a> ·
+  <a href="https://github.com/Huey97/spine-epub-reader/blob/main/README_de.md" lang="de">Deutsch</a>
 </p>
 
 <p align="center">
@@ -36,6 +45,8 @@
 1. 从 [GitHub Releases](https://github.com/Huey97/spine-epub-reader/releases/latest) 下载 `spine-epub-reader-*.vsix`。
 2. 在命令面板运行 **从 VSIX 安装扩展…**（**Extensions: Install from VSIX…**），选择下载的文件。
 3. 从文件树打开 `.epub`，或运行 **Spine EPUB Reader: 打开 EPUB…**。
+
+安装后，命令面板中的 **Spine EPUB Reader: 打开使用指南** 会根据 VS Code 的显示语言打开文档。提供 English、简体中文、日本語、한국어、Français 和 Deutsch。
 
 如果 EPUB 默认由其他扩展打开，可以在文件树右键选择 **使用 Spine EPUB Reader 打开**，也可以在已打开的标签页中选择 **重新打开编辑器的方式 → Spine EPUB Reader**。将以下条目加入 VS Code 设置，即可让 Spine 默认打开 EPUB。
 

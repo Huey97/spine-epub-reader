@@ -1,0 +1,6 @@
+{
+  "extension.description": "Lisez des EPUB dans un onglet VS Code, avec recherche dans tout le livre, aperçu des notes, signets et typographie réglable.",
+  "command.open": "Ouvrir un EPUB…",
+  "command.openFile": "Ouvrir avec Spine EPUB Reader",
+  "command.openGuide": "Ouvrir le guide"
+}

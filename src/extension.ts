@@ -9,6 +9,13 @@ const historyKey = "readingPositions";
 const appearanceKey = "appearance";
 const bookmarksKey = "bookmarks";
 const maxSavedBooks = 256;
+const guideFiles = new Map([
+  ["de", "README_de.md"],
+  ["fr", "README_fr.md"],
+  ["ja", "README_ja.md"],
+  ["ko", "README_ko.md"],
+  ["zh", "README_zh.md"],
+]);
 
 function fileTitle(uri: vscode.Uri): string {
   return uri.path.split("/").at(-1)?.replace(/\.epub$/i, "") || "EPUB";
@@ -322,6 +329,20 @@ export function activate(context: vscode.ExtensionContext): void {
     }))?.[0];
     if (file) await vscode.commands.executeCommand("vscode.openWith", file, viewType);
   };
+  const openGuide = async () => {
+    const [locale = "en"] = vscode.env.language.toLowerCase().split("-");
+    const filename = guideFiles.get(locale) ?? "README.md";
+    let uri = vscode.Uri.joinPath(context.extensionUri, filename);
+    if (filename === "README.md") {
+      // VSCE names the extension details asset readme.md in the installed package.
+      try {
+        await vscode.workspace.fs.stat(uri);
+      } catch {
+        uri = vscode.Uri.joinPath(context.extensionUri, "readme.md");
+      }
+    }
+    await vscode.commands.executeCommand("markdown.showPreview", uri);
+  };
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(viewType, new ReaderProvider(context), {
       supportsMultipleEditorsPerDocument: true,
@@ -329,5 +350,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("spine-epub.open", open),
     vscode.commands.registerCommand("spine-epub.openFile", open),
+    vscode.commands.registerCommand("spine-epub.openGuide", openGuide),
   );
 }

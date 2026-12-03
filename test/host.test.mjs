@@ -12,6 +12,41 @@ const bundle = new URL("../dist/extension.cjs", import.meta.url);
 const source = await readFile(bundle, "utf8");
 const require = createRequire(bundle);
 
+test("The guide opens in the VS Code display language with an English fallback", async () => {
+  const commands = new Map();
+  const previews = [];
+  const api = {
+    Uri: { joinPath: (base, ...parts) => new URL(parts.join("/"), base) },
+    env: { language: "en" },
+    window: { registerCustomEditorProvider: () => ({ dispose() {} }) },
+    workspace: { fs: { stat: async (uri) => {
+      if (uri.pathname.endsWith("/README.md")) throw new Error("Packaged as readme.md");
+    } } },
+    commands: {
+      registerCommand: (id, run) => { commands.set(id, run); },
+      executeCommand: async (id, uri) => { previews.push([id, uri.pathname]); },
+    },
+  };
+  const module = { exports: {} };
+  compileFunction(source, ["require", "module", "exports"])(
+    (id) => id === "vscode" ? api : require(id), module, module.exports,
+  );
+  module.exports.activate({
+    extensionUri: new URL("file:///extension/"),
+    subscriptions: [],
+    globalState: { get: (_, fallback) => fallback },
+  });
+  for (const [locale, file] of [
+    ["en", "readme.md"], ["es", "readme.md"], ["zh-cn", "README_zh.md"],
+    ["ko-KR", "README_ko.md"], ["ja", "README_ja.md"],
+    ["fr-CA", "README_fr.md"], ["de", "README_de.md"],
+  ]) {
+    api.env.language = locale;
+    await commands.get("spine-epub.openGuide")();
+    assert.deepEqual(previews.pop(), ["markdown.showPreview", "/extension/" + file]);
+  }
+});
+
 async function readerHost(t, storedBookmarks = [], entries) {
   const directory = await mkdtemp(join(tmpdir(), "spine-host-"));
   const file = join(directory, "Fixture.epub");
