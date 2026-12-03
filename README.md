@@ -58,6 +58,14 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 }
 ```
 
+## Reading languages
+
+- **Chinese, Japanese and Korean.** Read Simplified and Traditional Chinese, Korean, and horizontal or vertical Japanese with ruby. Mixed Chinese and Japanese passages get a small visual gap next to Latin letters or digits.
+- **Latin, Cyrillic and Greek scripts.** Tested with English, French, German, Spanish, Portuguese, Vietnamese, Turkish, Welsh, Māori, Swahili, Russian, Ukrainian, and Greek.
+- **Right-to-left and other scripts.** Tested with Arabic, Hebrew, Persian, and Urdu, plus scripts used by Bangla, Hindi, Nepali, Tamil, Thai, Lao, Khmer, Burmese, Amharic, Georgian, Armenian, Cherokee, and Inuktitut.
+
+Search and copy retain the original characters. Spine uses fonts embedded in the EPUB or available on your system. Reader controls are available in English and Simplified Chinese. [Language coverage and font tests](docs/testing.md#多语言正文)
+
 ## Benchmarks
 
 VS Code 1.106.3 on one Linux x64 host, using a **74.3 MiB EPUB with 72 illustrated chapters**.

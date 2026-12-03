@@ -6,6 +6,9 @@
 - Keep reading position as the chapter resizes and jump to the start when following a chapter-start link.
 - Apply the selected reading font to inline prose styled by the publisher, and display right-to-left book titles and author names in their own direction.
 - Keep zoomed footnote previews readable and scrollable in short editor splits.
+- Preserve publisher colors on fixed pages and wrap technical column headings within the chapter in narrow editors.
+- Keep search controls visible on narrow splits and mark truncated bookmark excerpts with an ellipsis.
+- Let ongoing reads finish safely when a book closes.
 
 ## 0.5.1
 
