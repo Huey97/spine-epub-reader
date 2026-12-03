@@ -155,6 +155,12 @@ export class Surface {
     this.win = frame.contentWindow!;
     this.sheets = this.doc.querySelector("#book-styles")!;
     if (calls.scroll) this.doc.addEventListener("scroll", calls.scroll, { passive: true });
+    this.doc.addEventListener("toggle", (event) => {
+      if ((event.target as Element).localName === "details" && this.chapter) {
+        this.refreshMarkers();
+        calls.scroll?.();
+      }
+    }, true);
     this.doc.addEventListener("keydown", calls.key);
     if (calls.dismiss) this.doc.addEventListener("pointerdown", calls.dismiss, { passive: true });
     const onLink = (event: MouseEvent) => {
@@ -454,17 +460,23 @@ export class Surface {
   }
 
   private reveal(target: HTMLElement): void {
-    const details = target.closest("details:not([open])");
-    if (details) details.setAttribute("open", "");
-    if (target.getClientRects().length) return;
-    const note = target.closest<HTMLElement>("[data-spine-note]");
-    if (note) {
-      note.removeAttribute("hidden");
-      note.removeAttribute("aria-hidden");
-      note.setAttribute("data-spine-revealed", "");
-      note.style.setProperty("display", "block", "important");
-      this.refreshMarkers();
+    let changed = false;
+    for (let ancestor = target.closest("details:not([open])"); ancestor;
+      ancestor = ancestor.parentElement?.closest("details:not([open])") ?? null) {
+      ancestor.setAttribute("open", "");
+      changed = true;
     }
+    if (!target.getClientRects().length) {
+      const note = target.closest<HTMLElement>("[data-spine-note]");
+      if (note) {
+        note.removeAttribute("hidden");
+        note.removeAttribute("aria-hidden");
+        note.setAttribute("data-spine-revealed", "");
+        note.style.setProperty("display", "block", "important");
+        changed = true;
+      }
+    }
+    if (changed) this.refreshMarkers();
   }
 
   bookmarkLabel(saved: Position): string {

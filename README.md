@@ -49,7 +49,7 @@ Office Viewer handles many document formats, VSRead offers a bookshelf and pagin
 
 ## Reading
 
-- **Find your way through the book.** Filter long contents lists. Matching headings retain their parent sections as context.
+- **Find your way through the book.** Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book and resume at the last paragraph across sessions.
 - **Read code and figures comfortably.** Scroll wide code blocks and tables, select text, and view embedded images, fonts, SVG, and MathML. Adjust the theme, font, size, and spacing, or retain the book’s styles.
 

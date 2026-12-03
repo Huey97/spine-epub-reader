@@ -21,6 +21,9 @@ before(async () => {
       '<p><a href="#inline-note">行内脚注</a> <a epub:type="noteref" href="notes.xhtml#missing">缺失脚注</a></p>' +
       '<p><a epub:type="noteref" href="notes.xhtml#image-note">图像脚注</a></p>' +
       '<p><a href="#para-18">返回日志细节</a></p>' +
+      '<p><a href="#nested-answer">Open derivation</a></p>' +
+      '<details id="derivation"><summary>Derivation</summary><details id="steps"><summary>Steps</summary>' +
+      '<p id="nested-answer">The nested derivation uses a checkpoint.</p></details></details>' +
       '<aside id="inline-note" role="doc-footnote" aria-hidden="true" style="display:none!important"><p>本章脚注内容。</p></aside>' +
       '<div style="display:none">' + '<p>Publisher-hidden material.</p>'.repeat(96) + '</div>',
   });
@@ -498,6 +501,19 @@ test("A footnote can reference an image directly", async (t) => {
   const note = page.frameLocator("#footnote-content").getByRole("img", { name: "図の注釈" });
   await note.waitFor({ timeout: 2000 });
   assert.equal(await note.evaluate(async (image) => { await image.decode(); return image.naturalWidth; }), 480);
+});
+
+test("A cross-reference opens every collapsed disclosure above its target", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  const target = text.locator("#nested-answer");
+  assert.equal(await target.isVisible(), false);
+  await text.getByRole("link", { name: "Open derivation" }).press("Enter");
+  await target.waitFor();
+  assert.equal(await text.locator("details[open]").count(), 2);
+  assert.equal(await target.evaluate((node) => node === node.ownerDocument.activeElement), true);
+  await page.locator("#back").click();
+  assert.equal(await page.locator("#back").isVisible(), false);
+  assert.deepEqual(state.errors, []);
 });
 
 test("Closing a footnote ignores its late response", async (t) => {
