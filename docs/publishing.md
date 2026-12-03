@@ -49,3 +49,17 @@ VSIX 包内有阅读器、元数据、六种语言的指南、PNG 图标、MIT �
 在 Marketplace 的 Publisher 管理页创建 **Trusted Publishing** 策略。Repository owner 填 `Huey97`，Repository 填 `spine-epub-reader`，Workflow 填 `publish-marketplace.yml`，Environment 留空。
 
 当 `vX.Y.Z` 的 GitHub Release 已包含验收通过的 VSIX 时，将 `marketplace-vX.Y.Z` 标签指向同一版源码并推送。工作流从 GitHub Releases 获取 VSIX，核对 SHA-256、扩展 ID 和版本，再通过 OIDC 上传同一个包。 [Marketplace Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#publish-with-github-actions-and-trusted-publishing)
+
+### 换电脑后由 AI 继续发布
+
+新电脑用自己的 GitHub SSH 公钥或 GitHub 登录授权访问仓库。克隆后让 AI 读取本页和两个发布工作流。Marketplace 的 Trusted Publishing 策略绑定的是 GitHub 仓库和工作流，继续使用 `spine-local` 发布者时可沿用。
+
+```sh
+git clone git@github.com:Huey97/spine-epub-reader.git
+cd spine-epub-reader
+git config user.name "Huey97"
+git config user.email "huey97@github.com"
+npm ci
+```
+
+可以直接请 AI 发布一个新版本。让它确认版本号与测试、推送 `vX.Y.Z`、等待 GitHub Release 里的 VSIX 可下载，再推送同一提交的 `marketplace-vX.Y.Z`。最后核对 Marketplace 上的版本号和扩展 ID。两个标签分别触发验收打包和 Marketplace 上传。

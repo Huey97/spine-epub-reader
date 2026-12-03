@@ -1,0 +1,51 @@
+name: Release the verified VSIX
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-release-${{ github.ref }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Verify the version
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "$GITHUB_REF_NAME" = "v$version"
+          printf 'SPINE_VSIX=%s/release/spine-epub-reader-%s.vsix\n' "$PWD" "$version" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm test
+      - name: Test the reader in Chromium
+        run: PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" npm run test:ui
+      - name: Build and test the release package
+        run: |
+          npm run package
+          unzip -tq "$SPINE_VSIX"
+          sha256sum "$SPINE_VSIX"
+          code_dir="$RUNNER_TEMP/vscode"
+          mkdir -p "$code_dir"
+          curl -fsSL --retry 3 https://update.code.visualstudio.com/1.106.3/linux-deb-x64/stable -o "$RUNNER_TEMP/code.deb"
+          dpkg-deb -x "$RUNNER_TEMP/code.deb" "$code_dir"
+          VSCODE_EXECUTABLE="$code_dir/usr/share/code/code" xvfb-run -a -s '-screen 0 1460x940x24' npm run test:integration
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$SPINE_VSIX" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --latest --generate-notes --title "Spine EPUB Reader ${GITHUB_REF_NAME#v}"
