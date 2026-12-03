@@ -526,7 +526,21 @@ export class Surface {
 
   private refreshMarkers(): void {
     const visible: { element: HTMLElement; start: number }[] = [];
+    const scroller = this.readingScroller;
+    const followsScroll = new Map<Element, boolean>();
+    const movesWithReading = (element: Element): boolean => {
+      if (element === scroller) return true;
+      const cached = followsScroll.get(element);
+      if (cached !== undefined) return cached;
+      const { position } = this.win.getComputedStyle(element);
+      const moves = position !== "fixed" && position !== "sticky" &&
+        (!element.parentElement || movesWithReading(element.parentElement));
+      followsScroll.set(element, moves);
+      return moves;
+    };
     for (const element of this.blocks.values()) {
+      // Sticky and fixed passages need not stay in scroll order as the reader moves.
+      if (!movesWithReading(element)) continue;
       const rect = element.getBoundingClientRect();
       if (this.blockSize(rect) > 0) visible.push({ element, start: this.blockStart(rect) });
     }

@@ -976,6 +976,32 @@ test("Repeated spine entries can be bookmarked and resumed, and links open the f
   assert.ok(await paragraph.evaluate((node) => Math.abs(node.getBoundingClientRect().top) < 90));
 });
 
+test("A sticky publisher heading does not displace the saved reading paragraph", async (t) => {
+  const entries = testEntries();
+  const paragraphs = Array.from({ length: 50 }, (_, index) => {
+    const number = index + 1;
+    if (number === 25) return '<div id="sticky" style="position:sticky;top:60px"><h2>Diagnostics</h2></div>';
+    return `<p id="command-${number}" style="margin-bottom:28px">Command ${number}: Report the precise state of the current transaction. Use the supplied checkpoint for reliable recovery.</p>`;
+  });
+  entries[paths.first] = xhtml('<h1 id="start">Command reference</h1>' + paragraphs.join(""));
+  const input = await Epub.open(await fixtureBytes(entries), "sticky-heading-fixture");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input, viewport: { width: 690, height: 620 } });
+  const paragraph = text.locator("#command-40");
+  const block = Number(await paragraph.getAttribute("data-spine-block"));
+  const paragraphTop = () => paragraph.evaluate((node) => node.getBoundingClientRect().top);
+  const { x, y, width, height } = await page.locator("#chapter").boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.wheel(0, Math.floor(await paragraphTop()));
+  await page.waitForFunction((block) => JSON.parse(sessionStorage.getItem("spine-test-state")).position?.block === block, block);
+  assert.equal(await text.locator("#sticky").evaluate((node) => node.getBoundingClientRect().top), 60);
+  assert.ok(Math.abs(await paragraphTop()) < 2);
+  await page.reload();
+  await paragraph.waitFor();
+  assert.ok(Math.abs(await paragraphTop()) < 2);
+  assert.deepEqual(state.errors, []);
+});
+
 test("A hidden Contents sidebar builds its links and page options on first use", async (t) => {
   const references = Array.from({ length: 3996 }, (_, index) => ({
     label: "Reference " + index, target: { path: paths.fixed }, children: [],
