@@ -572,6 +572,9 @@ test("A manual reading theme updates the chrome palette in a dark VS Code window
   });
   await page.locator("#appearance-button").click();
   await page.locator("#theme").selectOption("sepia");
+  const accents = () => page.locator("#size, #spacing, #publisher").evaluateAll((controls) =>
+    controls.map((control) => getComputedStyle(control).accentColor));
+  assert.deepEqual(await accents(), Array(3).fill("rgb(103, 73, 42)"));
   const palette = await page.locator(".toolbar").evaluate((toolbar) => {
     const canvas = document.createElement("canvas");
     const canvasContext = canvas.getContext("2d");
@@ -581,6 +584,11 @@ test("A manual reading theme updates the chrome palette in a dark VS Code window
   });
   assert.ok(palette.red >= 230, "the sepia surface should also tint the toolbar");
   assert.equal(palette.scheme, "light");
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.deepEqual(await accents(), Array(3).fill("auto"));
+  await page.emulateMedia({ forcedColors: "none" });
+  await page.locator("#theme").selectOption("auto");
+  assert.deepEqual(await accents(), Array(3).fill("auto"));
 });
 
 test("Light and Sepia apply their page, caption and link colors with book styles enabled", async (t) => {

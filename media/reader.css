@@ -262,6 +262,9 @@ button:disabled { opacity: .45; }
   border-radius: 7px;
   box-shadow: 0 8px 24px #0002;
 }
+@media (forced-colors: none) {
+  body[data-theme="sepia"]:not(.vscode-high-contrast, .vscode-high-contrast-light) .appearance { accent-color: var(--accent); }
+}
 .appearance > label { display: grid; align-items: center; grid-template-columns: minmax(68px, 1fr) minmax(0, 1.5fr); gap: 6px; }
 .appearance > label:has(output) { grid-template-columns: minmax(68px, 1fr) minmax(0, 1.5fr) 42px; }
 .appearance input[type="range"] { width: 100%; margin: 0; }
