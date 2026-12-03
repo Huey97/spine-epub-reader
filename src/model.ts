@@ -1,10 +1,18 @@
-export interface Target {
+export interface SectionLocation {
   path: string;
+  /** One-based occurrence of a repeated path. Omit it to select the first linear entry. */
+  occurrence?: number;
+}
+
+export function sectionKey({ path, occurrence }: SectionLocation): string {
+  return (occurrence ?? 0) + ":" + path;
+}
+
+export interface Target extends SectionLocation {
   fragment?: string;
 }
 
-export interface Position {
-  path: string;
+export interface Position extends SectionLocation {
   block?: number;
   offset: number;
   fraction: number;
@@ -18,8 +26,7 @@ export interface Bookmark {
 
 export const maxBookmarks = 100;
 
-export interface Section {
-  path: string;
+export interface Section extends SectionLocation {
   fixed: boolean;
   linear: boolean;
 }
@@ -100,6 +107,8 @@ export function position(value: unknown): Position | undefined {
   if (typeof item?.path !== "string" || item.path.length > 4096) return;
   return {
     path: item.path,
+    ...(item.occurrence !== undefined && Number.isSafeInteger(item.occurrence) && item.occurrence > 0
+      ? { occurrence: item.occurrence } : {}),
     block: Number.isSafeInteger(item.block) && Number(item.block) >= 0 ? item.block : undefined,
     offset: bounded(item.offset, 0, 1, 0),
     fraction: bounded(item.fraction, 0, 1, 0),
@@ -127,7 +136,7 @@ export class BookError extends Error {
 
 export type FromReader =
   | { type: "ready" }
-  | { type: "chapter"; path: string; id: number }
+  | ({ type: "chapter"; id: number } & SectionLocation)
   | { type: "footnote"; path: string; id: number }
   | { type: "saveBookmark"; position: Position; label: string }
   | { type: "removeBookmark"; id: string }

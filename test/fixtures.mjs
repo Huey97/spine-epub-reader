@@ -133,6 +133,13 @@ ${paragraphs}
   return entries;
 }
 
+export function repeatedSpineEntries(options = {}) {
+  const entries = testEntries({ ...options, extra: '<p><a href="#para-18">Jump to first occurrence</a></p>' });
+  entries["OPS/book.opf"] = entries["OPS/book.opf"].replace('<itemref idref="second"/>',
+    '<itemref idref="second"/><itemref idref="first"/>');
+  return entries;
+}
+
 export function fixtureZip(entries, { stored = false } = {}) {
   const zip = new ZipFile();
   for (const [name, bytes] of Object.entries(entries)) {

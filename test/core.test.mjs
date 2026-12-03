@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Epub, externalReference, maxFileSize, resolveReference } from "../dist/test/epub/index.mjs";
-import { fixtureBytes, illustration, paths, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
+import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
 
 async function open(t, options) {
   const epub = await Epub.open(await fixtureBytes(testEntries(options)), "fixture");
@@ -28,6 +28,30 @@ test("EPUB 2 reads nested NCX and RTL progression", async (t) => {
   const book = await open(t, { epub2: true, rtl: true });
   assert.equal(book.info.rtl, true);
   assert.deepEqual(book.info.toc[0].children[0].target, { path: paths.first, fragment: "para-18" });
+});
+
+test("Repeated spine paths keep their reading order, distinct destinations and render layouts", async (t) => {
+  const entries = repeatedSpineEntries({ noToc: true });
+  entries["OPS/book.opf"] = entries["OPS/book.opf"].replace('<itemref idref="first"/>',
+    '<itemref idref="first" linear="no" properties="rendition:layout-pre-paginated"/><itemref idref="first"/>');
+  entries[paths.first] = entries[paths.first].replace("</head>", '<meta name="viewport" content="width=640,height=480"/></head>');
+  const epub = await Epub.open(await fixtureBytes(entries), "repeated chapters");
+  t.after(() => epub.dispose());
+
+  assert.deepEqual(epub.info.sections.slice(0, 4), [
+    { path: paths.first, occurrence: 1, fixed: true, linear: false },
+    { path: paths.first, fixed: false, linear: true },
+    { path: paths.second, fixed: false, linear: true },
+    { path: paths.first, occurrence: 3, fixed: false, linear: true },
+  ]);
+  assert.deepEqual(epub.info.toc.slice(0, 3).map(({ target }) => target), [
+    { path: paths.first }, { path: paths.second }, { path: paths.first, occurrence: 3 },
+  ]);
+  const first = await epub.chapter(paths.first);
+  assert.equal(first.viewport, undefined);
+  assert.equal(await epub.chapter(paths.first, 3), first);
+  assert.deepEqual((await epub.chapter(paths.first, 1)).viewport, { width: 640, height: 480 });
+  assert.equal((await epub.search("定位词")).hits.length, 1);
 });
 
 test("An available package can be opened when an earlier rendition is missing", async (t) => {

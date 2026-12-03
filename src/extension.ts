@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { Epub, externalReference, maxFileSize } from "./epub";
-import { BookError, maxBookmarks, position, preferences, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type ToReader, type TocEntry } from "./model";
+import { BookError, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
 import { viewHtml } from "./webview/html";
 
 const viewType = "spine-epub.reader";
@@ -15,7 +15,7 @@ function fileTitle(uri: vscode.Uri): string {
 }
 
 function samePassage(first: Position, second: Position): boolean {
-  if (first.path !== second.path || first.block !== second.block) return false;
+  if (sectionKey(first) !== sectionKey(second) || first.block !== second.block) return false;
   const offset = first.block === undefined ? first.fraction - second.fraction : first.offset - second.offset;
   return Math.abs(offset) < 0.005;
 }
@@ -28,8 +28,9 @@ function bookmarkMarkdown(book: BookInfo, entries: Bookmark[]): string {
   const collectLabels = (sections: TocEntry[]) => {
     for (const section of sections) {
       const { target } = section;
-      if (target && (!labels.has(target.path) || (labels.get(target.path)?.target?.fragment && !target.fragment))) {
-        labels.set(target.path, section);
+      if (target) {
+        const key = sectionKey(target);
+        if (!labels.has(key) || (labels.get(key)?.target?.fragment && !target.fragment)) labels.set(key, section);
       }
       collectLabels(section.children);
     }
@@ -37,17 +38,19 @@ function bookmarkMarkdown(book: BookInfo, entries: Bookmark[]): string {
   collectLabels(book.toc);
   const grouped = new Map<string, Bookmark[]>();
   for (const entry of entries) {
-    const group = grouped.get(entry.position.path) ?? [];
+    const key = sectionKey(entry.position);
+    const group = grouped.get(key) ?? [];
     group.push(entry);
-    grouped.set(entry.position.path, group);
+    grouped.set(key, group);
   }
   const output = ["# " + literal(book.title)];
-  for (const { path } of book.sections) {
-    const group = grouped.get(path);
+  for (const section of book.sections) {
+    const { path, occurrence } = section;
+    const key = sectionKey(section);
+    const group = grouped.get(key);
     if (!group) continue;
-    grouped.delete(path);
-    const label = labels.get(path)?.label || path.split("/").at(-1) || path;
-    output.push("", "## " + literal(label), "");
+    const label = labels.get(key)?.label || labels.get(sectionKey({ path }))?.label || path.split("/").at(-1) || path;
+    output.push("", "## " + literal(label) + (occurrence === undefined ? "" : " (" + occurrence + ")"), "");
     group.sort((first, second) => first.position.fraction - second.position.fraction);
     for (const { position: saved, label: excerpt } of group) {
       const percent = Math.round(saved.fraction * 100) + "%";
@@ -104,6 +107,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     for (const entry of entries) {
       const saved = position(entry?.position);
       if (!saved || !book.has(saved.path) || typeof entry.id !== "string" || typeof entry.label !== "string") continue;
+      if (!book.has(saved.path, saved.occurrence)) delete saved.occurrence;
       bookmarks.push({ id: entry.id, label: entry.label.slice(0, 160), position: saved });
       if (bookmarks.length >= maxBookmarks) break;
     }
@@ -138,7 +142,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     let disposed = false;
     let generation = 0;
     let loadingChapter = false;
-    let requestedChapter: { path: string; id: number; generation: number } | undefined;
+    let requestedChapter: (SectionLocation & { id: number; generation: number }) | undefined;
     let searchController: AbortController | undefined;
     let latestFootnote = -1;
 
@@ -155,7 +159,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
           const next = requestedChapter;
           requestedChapter = undefined;
           try {
-            const chapter = await book.chapter(next.path);
+            const chapter = await book.chapter(next.path, next.occurrence);
             if (!requestedChapter) post({ type: "chapter", chapter, id: next.id }, next.generation);
           } catch {
             if (!requestedChapter) post({ type: "error", code: "chapter", id: next.id }, next.generation);
@@ -197,8 +201,8 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
         if (!(book instanceof Epub)) return;
         switch (message.type) {
           case "chapter":
-            if (typeof message.path !== "string" || !book.has(message.path) || !Number.isSafeInteger(message.id)) return;
-            requestedChapter = { path: message.path, id: message.id, generation: requestGeneration };
+            if (typeof message.path !== "string" || !book.has(message.path, message.occurrence) || !Number.isSafeInteger(message.id)) return;
+            requestedChapter = { path: message.path, occurrence: message.occurrence, id: message.id, generation: requestGeneration };
             await pumpChapters(book);
             break;
           case "footnote": {
@@ -212,7 +216,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
           case "removeBookmark": {
             if (message.type === "removeBookmark" && (typeof message.id !== "string" || message.id.length > 80)) return;
             const saved = message.type === "saveBookmark" ? position(message.position) : undefined;
-            if (message.type === "saveBookmark" && (!saved || !book.has(saved.path) || typeof message.label !== "string")) return;
+            if (message.type === "saveBookmark" && (!saved || !book.has(saved.path, saved.occurrence) || typeof message.label !== "string")) return;
             try {
               const status = await this.updateBookmarks(document, book, (entries) => {
                 if (message.type === "removeBookmark") {
@@ -239,7 +243,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
           }
           case "position": {
             const saved = position(message.value);
-            if (!saved || !book.has(saved.path)) return;
+            if (!saved || !book.has(saved.path, saved.occurrence)) return;
             this.history.delete(document.key);
             this.history.set(document.key, saved);
             if (this.history.size > maxSavedBooks) this.history.delete(this.history.keys().next().value!);

@@ -1,4 +1,4 @@
-import { defaults, errorText, maxBookmarks, position, preferences, type Bookmark, type BookInfo, type FromReader, type Position, type SearchHit, type Target, type ToReader, type TocEntry } from "../model";
+import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type FromReader, type Position, type SearchHit, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
 import { Footnotes } from "./footnotes";
 import { Surface, type Destination as SurfaceDestination } from "./surface";
 import { translate, type Label, type Language } from "./strings";
@@ -71,7 +71,7 @@ let bookmarks: Bookmark[] = [];
 let currentToc: HTMLButtonElement | undefined;
 
 const indices = new Map<string, number>();
-const mainPaths: string[] = [];
+const mainOrdinals = new Map<string, number>();
 const tocButtons = new Map<string, { fragment?: string; button: HTMLButtonElement }[]>();
 const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
 const footnotes = new Footnotes({
@@ -87,9 +87,16 @@ function state(): void {
   vscode.setState({ position: lastPosition, sidebar: sidebarMode });
 }
 
+function capturePosition(): Position | undefined {
+  const current = surface.capture();
+  if (!current) return;
+  if (display?.occurrence !== undefined) current.occurrence = display.occurrence;
+  return current;
+}
+
 function savePosition(immediate = false): void {
   if (requested) return;
-  const current = surface.capture();
+  const current = capturePosition();
   if (!current) return;
   lastPosition = current;
   state();
@@ -105,18 +112,18 @@ function savePosition(immediate = false): void {
   else if (delayedSave === undefined) delayedSave = setTimeout(write, delay);
 }
 
-function status(path: string): string {
-  const index = mainPaths.indexOf(path);
-  if (index < 0) return t("supplemental");
-  return language === "zh-CN" ? "第 " + (index + 1) + " / " + mainPaths.length + " 章" :
-    "Chapter " + (index + 1) + " of " + mainPaths.length;
+function status(location: SectionLocation): string {
+  const index = mainOrdinals.get(sectionKey(location));
+  if (index === undefined) return t("supplemental");
+  return language === "zh-CN" ? "第 " + (index + 1) + " / " + mainOrdinals.size + " 章" :
+    "Chapter " + (index + 1) + " of " + mainOrdinals.size;
 }
 
 function updateProgress(): void {
   if (!display) return;
-  const ordinal = mainPaths.indexOf(display.path);
-  const percent = ordinal >= 0 ? 100 * (ordinal + surface.progress()) / mainPaths.length : undefined;
-  byId("progress").textContent = status(display.path) + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
+  const ordinal = mainOrdinals.get(sectionKey(display));
+  const percent = ordinal === undefined ? undefined : 100 * (ordinal + surface.progress()) / mainOrdinals.size;
+  byId("progress").textContent = status(display) + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
   progress.hidden = percent === undefined;
   progress.value = percent ?? 0;
 }
@@ -126,7 +133,7 @@ function scroll(): void {
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
     if (requested) return;
-    if (display && sidebarMode === "contents") updateToc(display.path);
+    if (display && sidebarMode === "contents") updateToc(display);
     updateProgress();
     if (!resyncLayout) savePosition();
   });
@@ -142,9 +149,10 @@ function assignToc(entries: TocEntry[], parent: HTMLElement): void {
       button.type = "button";
       button.textContent = entry.label;
       button.addEventListener("click", () => navigateFromSidebar(target));
-      const chapter = tocButtons.get(target.path) ?? [];
+      const key = sectionKey(target);
+      const chapter = tocButtons.get(key) ?? [];
       chapter.push({ fragment: target.fragment, button });
-      tocButtons.set(target.path, chapter);
+      tocButtons.set(key, chapter);
       item.append(button);
     } else {
       const heading = document.createElement("span");
@@ -180,15 +188,15 @@ function installContents(): void {
   for (const { label } of pages) counts.set(label, (counts.get(label) ?? 0) + 1);
   const options = document.createDocumentFragment();
   for (const [index, { label, target }] of pages.entries()) {
-    const text = counts.get(label) === 1 ? label : label + " · " + status(target.path);
+    const text = counts.get(label) === 1 ? label : label + " · " + status(target);
     options.append(new Option(text, String(index)));
   }
   publisherPage.replaceChildren(options);
   publisherPages.hidden = false;
 }
 
-function updateToc(path: string): void {
-  const chapter = tocButtons.get(path);
+function updateToc(location: SectionLocation): void {
+  const chapter = tocButtons.get(sectionKey(location));
   const index = chapter && !frame.hidden ? surface.currentSection(chapter.map((row) => row.fragment)) : 0;
   const current = chapter?.[index]?.button;
   if (current === currentToc) return;
@@ -207,7 +215,7 @@ function setSidebar(mode: Sidebar): void {
   byId("sidebar-heading").textContent = t(mode === "search" ? "searchBook" : mode === "bookmarks" ? "bookmarks" : "contents");
   for (const [key, button] of Object.entries(sidebarButtons)) button.setAttribute("aria-expanded", String(mode === key));
   if (mode === "contents") {
-    if (display) updateToc(display.path);
+    if (display) updateToc(display);
     currentToc?.scrollIntoView({ block: "nearest" });
   }
   state();
@@ -257,13 +265,13 @@ function updateAppearance(value: unknown): void {
   vscode.postMessage({ type: "preferences", value: prefs });
 }
 
-function adjacent(direction: number): string | undefined {
-  const path = requested?.path ?? display?.path;
-  const origin = path ? indices.get(path) : undefined;
+function adjacent(direction: number): SectionLocation | undefined {
+  const current = requested ?? display;
+  const origin = current ? indices.get(sectionKey(current)) : undefined;
   if (origin === undefined) return;
   for (let index = origin + direction; index >= 0 && index < book.sections.length; index += direction) {
     const item = book.sections[index]!;
-    if (item.linear) return item.path;
+    if (item.linear) return item;
   }
 }
 
@@ -275,12 +283,13 @@ function updateNavigation(): void {
 }
 
 function loadChapter(destination: Destination, replace = false): void {
-  if (!indices.has(destination.path)) return;
+  const key = sectionKey(destination);
+  if (!indices.has(key)) return;
   footnotes.close(false);
-  if (!requested && display?.path === destination.path && !replace && !frame.hidden) {
+  if (!requested && display && sectionKey(display) === key && !replace && !frame.hidden) {
     display = destination;
     surface.jump(destination);
-    updateToc(destination.path);
+    updateToc(destination);
     updateProgress();
     savePosition(true);
     if (destination.focus) surface.focus(destination);
@@ -296,11 +305,12 @@ function loadChapter(destination: Destination, replace = false): void {
   setTimeout(() => {
     if (requestId === id && requested) message.hidden = false;
   }, 160);
-  vscode.postMessage({ type: "chapter", path: destination.path, id });
+  const { path, occurrence } = destination;
+  vscode.postMessage(occurrence === undefined ? { type: "chapter", path, id } : { type: "chapter", path, occurrence, id });
 }
 
 function rememberPosition(): void {
-  const previous = !requested && surface.capture();
+  const previous = !requested && capturePosition();
   if (previous) {
     backStack.push(previous);
     if (backStack.length > 32) backStack.shift();
@@ -323,10 +333,10 @@ function navigateFromSidebar(destination: Destination): void {
 }
 
 function navigate(direction: number): boolean {
-  const path = adjacent(direction);
-  if (!path) return false;
+  const destination = adjacent(direction);
+  if (!destination) return false;
   const focus = document.activeElement === frame;
-  loadChapter({ path, focus });
+  loadChapter({ path: destination.path, occurrence: destination.occurrence, focus });
   return true;
 }
 
@@ -389,7 +399,7 @@ function appendHits(hits: SearchHit[]): void {
     const button = document.createElement("button");
     button.type = "button";
     const chapter = document.createElement("small");
-    chapter.textContent = status(hit.path);
+    chapter.textContent = status(hit);
     const match = document.createElement("mark");
     const end = hit.matchStart + hit.matchLength;
     const matchedText = hit.excerpt.slice(hit.matchStart, end);
@@ -417,10 +427,13 @@ function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "
     const jump = document.createElement("button");
     const remove = document.createElement("button");
     const chapter = document.createElement("small");
-    chapter.textContent = status(bookmark.position.path);
+    chapter.textContent = status(bookmark.position);
     jump.type = remove.type = "button";
     jump.append(chapter, document.createTextNode(bookmark.label));
-    jump.addEventListener("click", () => navigateFromSidebar({ path: bookmark.position.path, position: bookmark.position }));
+    jump.addEventListener("click", () => {
+      const { path, occurrence } = bookmark.position;
+      navigateFromSidebar({ path, occurrence, position: bookmark.position });
+    });
     remove.textContent = "×";
     remove.title = t("removeBookmark");
     remove.setAttribute("aria-label", t("removeBookmark") + " · " + (bookmark.label || chapter.textContent));
@@ -447,7 +460,7 @@ searchButton.addEventListener("click", () => {
 bookmarksButton.addEventListener("click", () => setSidebar(sidebarMode === "bookmarks" ? "closed" : "bookmarks"));
 copyBookmarks.addEventListener("click", () => vscode.postMessage({ type: "copyBookmarks" }));
 addBookmark.addEventListener("click", () => {
-  const saved = !requested && surface.capture();
+  const saved = !requested && capturePosition();
   if (saved) vscode.postMessage({ type: "saveBookmark", position: saved, label: surface.bookmarkLabel(saved) });
 });
 appearanceButton.addEventListener("click", () => setAppearance(appearance.hidden));
@@ -461,7 +474,7 @@ prev.addEventListener("click", () => navigate(-1));
 next.addEventListener("click", () => navigate(1));
 back.addEventListener("click", () => {
   const target = backStack.pop();
-  if (target) loadChapter({ path: target.path, position: target, focus: true });
+  if (target) loadChapter({ path: target.path, occurrence: target.occurrence, position: target, focus: true });
   updateNavigation();
 });
 for (const control of [theme, font, size, spacing, publisher]) {
@@ -523,8 +536,9 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
     case "book": {
       book = data.book;
       for (const [index, section] of book.sections.entries()) {
-        indices.set(section.path, index);
-        if (section.linear) mainPaths.push(section.path);
+        const key = sectionKey(section);
+        indices.set(key, index);
+        if (section.linear) mainOrdinals.set(key, mainOrdinals.size);
       }
       const title = byId("book-title");
       title.textContent = title.title = book.title;
@@ -541,10 +555,11 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       renderControls();
       setSidebar(sidebarMode);
       let resume = lastPosition;
-      if (!resume || !indices.has(resume.path)) resume = position(data.position);
-      if (resume && !indices.has(resume.path)) resume = undefined;
-      const path = resume?.path ?? mainPaths[0];
-      if (path) loadChapter({ path, position: resume });
+      if (!resume || !indices.has(sectionKey({ path: resume.path }))) resume = position(data.position);
+      if (resume && !indices.has(sectionKey({ path: resume.path }))) resume = undefined;
+      if (resume && !indices.has(sectionKey(resume))) delete resume.occurrence;
+      const start = resume ?? book.sections.find((section) => section.linear);
+      if (start) loadChapter({ path: start.path, occurrence: start.occurrence, position: resume });
       break;
     }
     case "chapter": {
@@ -559,7 +574,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       notice.hidden = data.chapter.omittedImages === 0;
       notice.title = t("omitted");
       notice.setAttribute("aria-label", t("omitted"));
-      updateToc(destination.path);
+      updateToc(destination);
       updateProgress();
       updateNavigation();
       savePosition(true);
@@ -594,7 +609,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         message.textContent = detail;
         message.hidden = false;
         stage.setAttribute("aria-busy", "false");
-        if (display) updateToc(display.path);
+        if (display) updateToc(display);
         if (book) updateNavigation();
       }
       break;

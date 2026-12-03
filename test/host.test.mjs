@@ -6,17 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { compileFunction } from "node:vm";
-import { paths, writeFixture } from "./fixtures.mjs";
+import { paths, repeatedSpineEntries, writeFixture } from "./fixtures.mjs";
 
 const bundle = new URL("../dist/extension.cjs", import.meta.url);
 const source = await readFile(bundle, "utf8");
 const require = createRequire(bundle);
 
-async function readerHost(t, storedBookmarks = []) {
+async function readerHost(t, storedBookmarks = [], entries) {
   const directory = await mkdtemp(join(tmpdir(), "spine-host-"));
   const file = join(directory, "Fixture.epub");
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await writeFixture(file);
+  await writeFixture(file, entries);
   const messages = [];
   const clipboard = [];
   const key = createHash("sha256").update(file).digest("hex");
@@ -147,4 +147,21 @@ test("Copying bookmarks writes Markdown in reading order with literal excerpts",
   assert.deepEqual(messages.at(-1), { type: "bookmarksCopied", success: true });
   assert.equal(clipboard.length, 1);
   assert.match(clipboard[0], /^# 数据库读本\n\n## .+\n\n- Start of section\. \(10%\)\n- \\\*literal\\\* \\\[link\\\]\(url\) \(80%\)\n\n## .+\n\n- Second chapter \(25%\)\n$/u);
+});
+
+test("Saved locations and copied bookmarks distinguish visits to a repeated spine resource", async (t) => {
+  const first = { path: paths.first, block: 10, offset: 0.3, fraction: 0.2 };
+  const repeat = { ...first, occurrence: 2 };
+  const { receive, messages, clipboard } = await readerHost(t, [
+    { id: "legacy", label: "First visit", position: first },
+  ], repeatedSpineEntries());
+  await receive({ type: "ready" });
+  await receive({ type: "saveBookmark", label: "Second visit", position: repeat });
+  assert.equal(messages.at(-1).status, "saved");
+  await receive({ type: "position", value: repeat });
+  await receive({ type: "ready" });
+  assert.deepEqual(messages.at(-1).position, repeat);
+  assert.deepEqual(messages.at(-1).bookmarks.map(({ position }) => position), [repeat, first]);
+  await receive({ type: "copyBookmarks" });
+  assert.match(clipboard[0], /## 事务日志\n\n- First visit \(20%\)\n\n## 事务日志 \(2\)\n\n- Second visit \(20%\)/);
 });

@@ -291,17 +291,22 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
 
   const sections: Section[] = [];
   const paths = new Set<string>();
+  const occurrences = new Map<string, Section[]>();
   const add = (item: Item, linear: boolean, properties: string[]) => {
     const path = item.path;
-    if (!path || paths.has(path)) return;
+    if (!path) return;
     if (sections.length >= maxSections) throw new BookError("archiveLimit");
     paths.add(path);
-    sections.push({
+    const section = {
       path,
       linear,
       fixed: properties.includes("rendition:layout-pre-paginated") ||
         (fixed && !properties.includes("rendition:layout-reflowable")) || item.type === "image/svg+xml",
-    });
+    };
+    sections.push(section);
+    const matches = occurrences.get(path);
+    if (matches) matches.push(section);
+    else occurrences.set(path, [section]);
   };
   for (const ref of children(spine, "itemref")) {
     let id = ref.getAttribute("idref") ?? "";
@@ -319,8 +324,16 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
   }
   if (!sections.length) throw new BookError("noChapters");
   if (!sections.some((section) => section.linear)) sections[0]!.linear = true;
+  for (const matches of occurrences.values()) {
+    if (matches.length < 2) continue;
+    // Path-only links and saved positions resolve to the first linear occurrence.
+    const first = matches.find((section) => section.linear) ?? matches[0];
+    for (const [index, section] of matches.entries()) {
+      if (section !== first) section.occurrence = index + 1;
+    }
+  }
   for (const item of items.values()) {
-    if (item.path && item.path !== navigation &&
+    if (item.path && !paths.has(item.path) && item.path !== navigation &&
         (item.type === "application/xhtml+xml" || item.type === "text/html") &&
         archive.size(item.path) !== undefined) add(item, false, []);
   }
@@ -348,9 +361,9 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
     }
   }
   if (!hasTocLinks(toc)) {
-    toc = sections.filter((section) => section.linear).map(({ path }) => ({
+    toc = sections.filter((section) => section.linear).map(({ path, occurrence }) => ({
       label: sectionLabel(path),
-      target: { path },
+      target: occurrence === undefined ? { path } : { path, occurrence },
       children: [],
     }));
   }

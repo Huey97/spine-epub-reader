@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { Epub } from "../dist/test/epub/index.mjs";
 import { viewHtml } from "../dist/test/webview/html.mjs";
-import { fixtureBytes, paths, testEntries } from "./fixtures.mjs";
+import { fixtureBytes, paths, repeatedSpineEntries, testEntries } from "./fixtures.mjs";
 
 let browser, server, origin, book, contrastBook;
 const css = await readFile(new URL("../media/reader.css", import.meta.url));
@@ -99,10 +99,11 @@ async function browserReader(t, options = {}) {
       if (delay) {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
-      const chapter = await currentBook.chapter(message.path);
+      const chapter = await currentBook.chapter(message.path, message.occurrence);
       response = { type: message.type, id: message.id, chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) } };
     } else if (message.type === "saveBookmark") {
-      const existing = state.bookmarks.some((entry) => entry.position.path === message.position.path && entry.position.block === message.position.block);
+      const existing = state.bookmarks.some((entry) => entry.position.path === message.position.path &&
+        entry.position.block === message.position.block && entry.position.occurrence === message.position.occurrence);
       if (!existing) state.bookmarks.unshift({ id: crypto.randomUUID(), position: message.position, label: message.label });
       response = { type: "bookmarks", bookmarks: state.bookmarks, status: existing ? "existing" : "saved" };
     } else if (message.type === "removeBookmark") {
@@ -484,6 +485,49 @@ test("The current nested contents entry follows scrolled and restored reading po
   const block = Number(await text.locator("#para-24").getAttribute("data-spine-block"));
   const restored = await browserReader(t, { position: { path: paths.first, block, offset: 0, fraction: .5 } });
   await restored.page.locator('#toc button[aria-current="location"]').filter({ hasText: "日志细节" }).waitFor();
+});
+
+test("Repeated spine entries can be bookmarked and resumed, and links open the first occurrence", async (t) => {
+  const repeated = await Epub.open(await fixtureBytes(repeatedSpineEntries()), "repeated chapters");
+  t.after(() => repeated.dispose());
+  const { page, text, state } = await browserReader(t, { book: repeated });
+  const progress = page.locator("#progress");
+  const atFirst = progress.filter({ hasText: "Chapter 1 of 5" });
+  const atRepeat = progress.filter({ hasText: "Chapter 3 of 5" });
+  await atFirst.waitFor();
+  await page.locator("#bookmarks-button").click();
+  await page.locator("#add-bookmark").click();
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await page.locator("#next").click();
+  await atRepeat.waitFor();
+  await page.locator("#add-bookmark").click();
+  const marks = page.locator("#bookmarks-list small");
+  await marks.filter({ hasText: "Chapter 3 of 5" }).waitFor();
+  assert.deepEqual(await marks.allInnerTexts(), ["Chapter 3 of 5", "Chapter 1 of 5"]);
+
+  await text.getByRole("link", { name: "Jump to first occurrence" }).click();
+  await text.locator("#para-18:focus").waitFor();
+  await atFirst.waitFor();
+  await page.locator("#back").click();
+  await atRepeat.waitFor();
+  await marks.filter({ hasText: "Chapter 1 of 5" }).click();
+  await atFirst.waitFor();
+  await marks.filter({ hasText: "Chapter 3 of 5" }).click();
+  await atRepeat.waitFor();
+
+  await page.exposeFunction("spineTestPosition", () => state.position);
+  const paragraph = text.locator("#para-24");
+  const block = Number(await paragraph.getAttribute("data-spine-block"));
+  await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.waitForFunction(async (block) => {
+    const saved = await window.spineTestPosition();
+    return saved?.occurrence === 2 && saved.block === block;
+  }, block);
+  await page.reload();
+  await atRepeat.waitFor();
+  assert.equal(state.position.occurrence, 2);
+  assert.ok(await paragraph.evaluate((node) => Math.abs(node.getBoundingClientRect().top) < 90));
 });
 
 test("Contents filtering keeps matching groups and does not load chapters until selected", async (t) => {

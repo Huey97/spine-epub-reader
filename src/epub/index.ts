@@ -1,5 +1,5 @@
 import { setImmediate as yieldThread } from "node:timers/promises";
-import { BookError, type BookInfo, type Chapter, type SearchHit } from "../model";
+import { BookError, sectionKey, type BookInfo, type Chapter, type SearchHit, type Section } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
 import { chapterHits, maxChapterText, normalizeText, renderChapter, searchExpression, searchPassages, type SearchPassage } from "./chapter";
 import { readPackage, type Publication } from "./package";
@@ -16,7 +16,8 @@ const maxSearchCacheEntries = 512;
 
 export class Epub {
   readonly info: BookInfo;
-  private readonly sections: Map<string, BookInfo["sections"][number]>;
+  private readonly sections = new Map<string, Section>();
+  private readonly occurrences = new Map<string, Section>();
   private readonly chapters = new Map<string, { chapter: Chapter; weight: number }>();
   private readonly inFlight = new Map<string, Promise<Chapter>>();
   private readonly searchCache = new Map<string, SearchPassage[]>();
@@ -26,7 +27,10 @@ export class Epub {
 
   private constructor(private readonly archive: Archive, private readonly publication: Publication) {
     this.info = publication.info;
-    this.sections = new Map(this.info.sections.map((section) => [section.path, section]));
+    for (const section of this.info.sections) {
+      if (section.occurrence === undefined) this.sections.set(section.path, section);
+      else this.occurrences.set(sectionKey(section), section);
+    }
   }
 
   static async open(source: string | Uint8Array, title: string): Promise<Epub> {
@@ -39,20 +43,26 @@ export class Epub {
     }
   }
 
-  has(path: string): boolean {
-    return this.sections.has(path);
+  private section(path: string, occurrence: number | undefined): Section | undefined {
+    if (occurrence === undefined) return this.sections.get(path);
+    if (Number.isSafeInteger(occurrence) && occurrence > 0) return this.occurrences.get(sectionKey({ path, occurrence }));
   }
 
-  async chapter(path: string): Promise<Chapter> {
-    const section = this.sections.get(path);
+  has(path: string, occurrence?: number): boolean {
+    return this.section(path, occurrence) !== undefined;
+  }
+
+  async chapter(path: string, occurrence?: number): Promise<Chapter> {
+    const section = this.section(path, occurrence);
     if (this.closed || !section) throw new BookError("chapter");
-    const cached = this.chapters.get(path);
+    const key = (section.fixed ? "fixed:" : "flow:") + path;
+    const cached = this.chapters.get(key);
     if (cached) {
-      this.chapters.delete(path);
-      this.chapters.set(path, cached);
+      this.chapters.delete(key);
+      this.chapters.set(key, cached);
       return cached.chapter;
     }
-    const pending = this.inFlight.get(path);
+    const pending = this.inFlight.get(key);
     if (pending) return pending;
 
     const task = renderChapter(this.archive, this.publication, section, this.sections).catch((cause) => {
@@ -64,16 +74,16 @@ export class Epub {
         chapter.assets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0);
       if (weight <= maxCacheBytes) {
         while (this.chapters.size >= maxCacheEntries || this.cacheBytes + weight > maxCacheBytes) {
-          const key = this.chapters.keys().next().value as string;
-          this.cacheBytes -= this.chapters.get(key)!.weight;
-          this.chapters.delete(key);
+          const oldest = this.chapters.keys().next().value as string;
+          this.cacheBytes -= this.chapters.get(oldest)!.weight;
+          this.chapters.delete(oldest);
         }
-        this.chapters.set(path, { chapter, weight });
+        this.chapters.set(key, { chapter, weight });
         this.cacheBytes += weight;
       }
       return chapter;
-    }).finally(() => this.inFlight.delete(path));
-    this.inFlight.set(path, task);
+    }).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, task);
     return task;
   }
 
@@ -84,7 +94,7 @@ export class Epub {
     let skipped = 0;
     if (!query) return { hits, truncated: false, skipped };
     const matcher = searchExpression(query);
-    for (const { path } of this.info.sections) {
+    for (const path of this.sections.keys()) {
       if (signal?.aborted || this.closed) break;
       const first = hits.length;
       try {
