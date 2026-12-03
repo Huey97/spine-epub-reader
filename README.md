@@ -51,6 +51,7 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
 
 - **Find your way through the book.** When Contents starts closed, the chapter list and printed page menu are built the first time you open it. Filter long contents lists with their parent headings intact. Following a reference into a collapsed example opens it at the target.
 - **Check a detail and keep reading.** Open marked footnotes in place. Save up to 100 bookmarks per book, copy them as Markdown grouped by chapter, and resume at the last paragraph across sessions.
+- **Return to your search.** When VS Code reloads the open EPUB tab, the search field keeps your query. A submitted search resumes when the Search panel is visible.
 - **Inspect illustrations in a split editor.** Choose **Enlarge** beside an embedded raster image to see its caption and zoom in. Tab to the image view and use the arrow keys to pan, then press Esc to return to the page.
 - **Set your reading type.** Keep the book’s typography or choose a serif, sans-serif, or installed font under **Appearance → Text font**. Theme, type size, and line spacing can be adjusted independently.
 

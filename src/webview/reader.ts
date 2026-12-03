@@ -6,11 +6,16 @@ import { translate, type Label, type Language } from "./strings";
 
 declare function acquireVsCodeApi(): {
   postMessage(message: FromReader): void;
-  getState(): { position?: Position; sidebar?: Sidebar } | undefined;
-  setState(state: { position?: Position; sidebar: Sidebar }): void;
+  getState(): ViewState | undefined;
+  setState(state: ViewState): void;
 };
 
 type Sidebar = "contents" | "search" | "bookmarks" | "closed";
+interface ViewState {
+  position?: Position;
+  sidebar: Sidebar;
+  search?: { query: string; submitted: boolean };
+}
 type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1 };
 const vscode = acquireVsCodeApi();
 const saved = vscode.getState();
@@ -38,6 +43,7 @@ const bookmarkList = byId("bookmarks-list");
 const appearanceButton = byId<HTMLButtonElement>("appearance-button");
 const appearance = byId("appearance");
 const searchInput = byId<HTMLInputElement>("search-input");
+if (typeof saved?.search?.query === "string") searchInput.value = saved.search.query.slice(0, searchInput.maxLength);
 const searchStatus = byId("search-status");
 const searchResults = byId("search-results");
 const prev = byId<HTMLButtonElement>("previous");
@@ -65,6 +71,7 @@ let requested: Destination | undefined;
 let requestId = 0;
 let searchId = 0;
 let activeSearch = "";
+let restoreSearch = saved?.search?.submitted === true && Boolean(searchInput.value.trim());
 let searching = false;
 let lastPosition = position(saved?.position);
 let backStack: Position[] = [];
@@ -93,7 +100,12 @@ const footnotes = new Footnotes({
 });
 
 function state(): void {
-  vscode.setState({ position: lastPosition, sidebar: sidebarMode });
+  const query = searchInput.value;
+  vscode.setState({
+    position: lastPosition,
+    sidebar: sidebarMode,
+    search: query ? { query, submitted: restoreSearch || Boolean(activeSearch && query.trim() === activeSearch) } : undefined,
+  });
 }
 
 function capturePosition(): Position | undefined {
@@ -233,6 +245,7 @@ function setSidebar(mode: Sidebar): void {
     currentToc?.scrollIntoView({ block: "nearest" });
   }
   state();
+  restoreVisibleSearch();
 }
 
 function setAppearance(open: boolean): void {
@@ -554,15 +567,25 @@ publisherPages.addEventListener("submit", (event) => {
   const page = book?.pages?.[Number(publisherPage.value)];
   if (page) navigateFromSidebar(page.target);
 });
-byId<HTMLFormElement>("search-form").addEventListener("submit", (event) => {
-  event.preventDefault();
+function startSearch(): void {
   const query = searchInput.value.trim();
   if (!query || (searching && query === activeSearch)) return;
+  restoreSearch = false;
   activeSearch = query;
   searching = true;
   searchStatus.textContent = t("searching");
   searchResults.replaceChildren();
+  state();
   vscode.postMessage({ type: "search", query, id: ++searchId });
+}
+
+function restoreVisibleSearch(): void {
+  if (restoreSearch && book && !requested && sidebarMode === "search") startSearch();
+}
+
+byId<HTMLFormElement>("search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  startSearch();
 });
 searchInput.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
@@ -577,7 +600,12 @@ searchInput.addEventListener("keydown", (event) => {
   buttons[next]?.click();
 });
 function clearSearchIfChanged(): void {
-  if (searchInput.value.trim() === activeSearch) return;
+  if (!restoreSearch && searchInput.value.trim() === activeSearch) {
+    state();
+    return;
+  }
+  restoreSearch = false;
+  activeSearch = "";
   surface.clearSearchHighlight();
   if (requested?.hit) {
     requested.position = { path: requested.path, block: requested.hit.block, offset: 0, fraction: 0 };
@@ -588,6 +616,7 @@ function clearSearchIfChanged(): void {
   searching = false;
   searchStatus.textContent = "";
   searchResults.replaceChildren();
+  state();
 }
 searchInput.addEventListener("input", clearSearchIfChanged);
 
@@ -646,6 +675,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       updateProgress();
       updateNavigation();
       savePosition(true);
+      restoreVisibleSearch();
       if (destination.focus) surface.focus(destination);
       break;
     }
@@ -681,7 +711,10 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         if (canRetry && display?.focus) retryChapter.focus();
         stage.setAttribute("aria-busy", "false");
         if (display) updateToc(display);
-        if (book) updateNavigation();
+        if (book) {
+          updateNavigation();
+          restoreVisibleSearch();
+        }
       }
       break;
     }

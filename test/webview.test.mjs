@@ -128,10 +128,10 @@ async function browserReader(t, options = {}) {
   });
   await page.addInitScript((savedSidebar) => {
     window.acquireVsCodeApi = () => {
-      let transient = savedSidebar ? { sidebar: savedSidebar } : undefined;
       return {
-        getState: () => transient,
-        setState: (value) => { transient = value; },
+        getState: () => JSON.parse(sessionStorage.getItem("spine-test-state")) ??
+          (savedSidebar ? { sidebar: savedSidebar } : undefined),
+        setState: (value) => sessionStorage.setItem("spine-test-state", JSON.stringify(value)),
         postMessage: (message) => { void window.spineHostAction(message).catch(() => {}); },
       };
     };
@@ -586,6 +586,36 @@ test("Find starts with the text selected in a chapter or its footnote", async (t
   assert.equal(await page.locator("#search-results li").count(), 0);
 });
 
+test("A rebuilt reader tab restores its search and keeps drafts unsubmitted", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  const input = page.locator("#search-input");
+  const result = page.getByText("1 matching passage.", { exact: true });
+  const queries = () => state.messages.filter(({ type }) => type === "search").map(({ query }) => query);
+  await page.locator("#search-button").click();
+  await input.fill("定位词");
+  await input.press("Enter");
+  await result.waitFor();
+
+  await page.reload();
+  await result.waitFor();
+  assert.equal(await input.inputValue(), "定位词");
+  assert.deepEqual(queries(), ["定位词", "定位词"]);
+
+  await page.locator("#contents-button").click();
+  await page.reload();
+  await text.locator("#start").waitFor();
+  assert.deepEqual(queries(), ["定位词", "定位词"]);
+  await page.locator("#search-button").click();
+  await result.waitFor();
+  assert.deepEqual(queries(), ["定位词", "定位词", "定位词"]);
+
+  await input.fill("Unsubmitted phrase");
+  await page.reload();
+  await text.locator("#start").waitFor();
+  assert.equal(await input.inputValue(), "Unsubmitted phrase");
+  assert.deepEqual(queries(), ["定位词", "定位词", "定位词"]);
+});
+
 test("Enter and Shift+Enter step through the same search without starting another scan", async (t) => {
   const { page, state } = await browserReader(t);
   await page.locator("#search-button").click();
@@ -847,7 +877,7 @@ test("Bookmarks keep separate passages, survive a Webview reload, and can be rem
 
   await page.reload();
   await text.locator("#start").waitFor();
-  await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: "Bookmarks", exact: true }).getAttribute("aria-expanded"), "true");
   const list = page.locator("#bookmarks-list");
   await list.getByRole("button", { name: /Chapter 1.*段落 18/ }).click();
   const top = await text.locator("#para-18").evaluate((node) => node.getBoundingClientRect().top);
