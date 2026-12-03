@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { Epub, externalReference, maxFileSize } from "./epub";
-import { BookError, maxBookmarks, position, preferences, type Bookmark, type ErrorCode, type FromReader, type Position, type ToReader } from "./model";
+import { BookError, maxBookmarks, position, preferences, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type ToReader, type TocEntry } from "./model";
 import { viewHtml } from "./webview/html";
 
 const viewType = "spine-epub.reader";
@@ -18,6 +18,43 @@ function samePassage(first: Position, second: Position): boolean {
   if (first.path !== second.path || first.block !== second.block) return false;
   const offset = first.block === undefined ? first.fraction - second.fraction : first.offset - second.offset;
   return Math.abs(offset) < 0.005;
+}
+
+function bookmarkMarkdown(book: BookInfo, entries: Bookmark[]): string {
+  const literal = (text: string) => text.replace(/\s+/gu, " ").trim()
+    .replace(/[\\`*_\[\]<>#&~]/g, "\\$&")
+    .replace(/^([+-]|\d{1,9}[.)])(?=\s)/, (marker) => marker.slice(0, -1) + "\\" + marker.slice(-1));
+  const labels = new Map<string, TocEntry>();
+  const collectLabels = (sections: TocEntry[]) => {
+    for (const section of sections) {
+      const { target } = section;
+      if (target && (!labels.has(target.path) || (labels.get(target.path)?.target?.fragment && !target.fragment))) {
+        labels.set(target.path, section);
+      }
+      collectLabels(section.children);
+    }
+  };
+  collectLabels(book.toc);
+  const grouped = new Map<string, Bookmark[]>();
+  for (const entry of entries) {
+    const group = grouped.get(entry.position.path) ?? [];
+    group.push(entry);
+    grouped.set(entry.position.path, group);
+  }
+  const output = ["# " + literal(book.title)];
+  for (const { path } of book.sections) {
+    const group = grouped.get(path);
+    if (!group) continue;
+    grouped.delete(path);
+    const label = labels.get(path)?.label || path.split("/").at(-1) || path;
+    output.push("", "## " + literal(label), "");
+    group.sort((first, second) => first.position.fraction - second.position.fraction);
+    for (const { position: saved, label: excerpt } of group) {
+      const percent = Math.round(saved.fraction * 100) + "%";
+      output.push("- " + (excerpt ? literal(excerpt) + " (" + percent + ")" : percent));
+    }
+  }
+  return output.join("\n") + "\n";
 }
 
 async function openBook(uri: vscode.Uri): Promise<Epub> {
@@ -191,6 +228,13 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             } catch {
               reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status: "failed" });
             }
+            break;
+          }
+          case "copyBookmarks": {
+            const entries = this.readBookmarks(document, book);
+            if (!entries.length || !panel.active) return;
+            const success = await vscode.env.clipboard.writeText(bookmarkMarkdown(book.info, entries)).then(() => true, () => false);
+            reply({ type: "bookmarksCopied", success });
             break;
           }
           case "position": {

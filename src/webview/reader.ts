@@ -29,6 +29,7 @@ const contentsButton = byId<HTMLButtonElement>("contents-button");
 const searchButton = byId<HTMLButtonElement>("search-button");
 const bookmarksButton = byId<HTMLButtonElement>("bookmarks-button");
 const addBookmark = byId<HTMLButtonElement>("add-bookmark");
+const copyBookmarks = byId<HTMLButtonElement>("copy-bookmarks");
 const bookmarkStatus = byId("bookmarks-status");
 const bookmarkList = byId("bookmarks-list");
 const appearanceButton = byId<HTMLButtonElement>("appearance-button");
@@ -396,6 +397,7 @@ function showHits(hits: SearchHit[], truncated: boolean, skipped: number): void 
 
 function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "bookmarks" }>["status"]): void {
   bookmarks = entries;
+  copyBookmarks.hidden = entries.length === 0;
   const keepFocus = bookmarkList.contains(document.activeElement);
   const list = document.createDocumentFragment();
   for (const bookmark of bookmarks) {
@@ -431,6 +433,7 @@ searchButton.addEventListener("click", () => {
   if (sidebarMode === "search") searchInput.focus();
 });
 bookmarksButton.addEventListener("click", () => setSidebar(sidebarMode === "bookmarks" ? "closed" : "bookmarks"));
+copyBookmarks.addEventListener("click", () => vscode.postMessage({ type: "copyBookmarks" }));
 addBookmark.addEventListener("click", () => {
   const saved = !requested && surface.capture();
   if (saved) vscode.postMessage({ type: "saveBookmark", position: saved, label: surface.bookmarkLabel(saved) });
@@ -545,6 +548,10 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       break;
     case "bookmarks":
       showBookmarks(data.bookmarks, data.status);
+      break;
+    case "bookmarksCopied":
+      bookmarkStatus.hidden = false;
+      bookmarkStatus.textContent = t(data.success ? "bookmarksCopied" : "copyBookmarksFailed");
       break;
     case "error": {
       const detail = errorText[data.code][language === "zh-CN" ? 1 : 0];

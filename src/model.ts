@@ -131,6 +131,7 @@ export type FromReader =
   | { type: "footnote"; path: string; id: number }
   | { type: "saveBookmark"; position: Position; label: string }
   | { type: "removeBookmark"; id: string }
+  | { type: "copyBookmarks" }
   | { type: "position"; value: Position }
   | { type: "preferences"; value: Preferences }
   | { type: "search"; query: string; id: number }
@@ -143,5 +144,6 @@ export type ToReader =
   | { type: "chapter"; chapter: Chapter; id: number }
   | { type: "footnote"; chapter?: Chapter; id: number }
   | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" }
+  | { type: "bookmarksCopied"; success: boolean }
   | { type: "search"; hits: SearchHit[]; truncated: boolean; skipped: number; id: number }
   | { type: "error"; code: ErrorCode; id?: number };

@@ -100,6 +100,7 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       </div>
       <div id="bookmarks-area" hidden>
         <button id="add-bookmark" type="button" disabled>${t("addBookmark")}</button>
+        <button id="copy-bookmarks" type="button" hidden>${t("copyBookmarks")}</button>
         <p id="bookmarks-status" role="status" hidden></p>
         <p id="bookmarks-empty">${t("noBookmarks")}</p>
         <ol id="bookmarks-list"></ol>

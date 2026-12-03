@@ -18,6 +18,7 @@ async function readerHost(t, storedBookmarks = []) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFixture(file);
   const messages = [];
+  const clipboard = [];
   const key = createHash("sha256").update(file).digest("hex");
   const values = new Map([["bookmarks", { [key]: storedBookmarks }]]);
   let provider;
@@ -37,7 +38,7 @@ async function readerHost(t, storedBookmarks = []) {
   const api = {
     Uri: { joinPath: (base, ...parts) => new URL(parts.join("/"), base) },
     EventEmitter,
-    env: { language: "en" },
+    env: { language: "en", clipboard: { writeText: async (value) => clipboard.push(value) } },
     window: { registerCustomEditorProvider: (_, candidate) => { provider = candidate; } },
     commands: { registerCommand: () => ({ dispose() {} }) },
   };
@@ -55,6 +56,7 @@ async function readerHost(t, storedBookmarks = []) {
   });
   const document = provider.openCustomDocument({ scheme: "file", path: file, fsPath: file, toString: () => file });
   provider.resolveCustomEditor(document, {
+    active: true,
     webview: {
       cspSource: "self",
       asWebviewUri: (uri) => uri,
@@ -66,7 +68,7 @@ async function readerHost(t, storedBookmarks = []) {
   t.after(() => { disposePanel(); document.dispose(); });
   const book = await document.load;
   assert.ok(typeof book !== "string");
-  return { receive, messages, book };
+  return { receive, messages, book, clipboard };
 }
 
 test("A recreated Webview cannot receive a footnote response from the previous session", async (t) => {
@@ -105,4 +107,18 @@ test("Bookmarks distinguish separate locations inside the same block and normali
   const bookmarks = messages.at(-1).bookmarks;
   assert.equal(bookmarks.length, 3);
   assert.deepEqual(bookmarks[2].position, { path: paths.first, block: undefined, offset: 0, fraction: 1 });
+});
+
+test("Copying bookmarks writes Markdown in reading order with literal excerpts", async (t) => {
+  const { receive, messages, clipboard } = await readerHost(t, [
+    { id: "other", label: "Second chapter", position: { path: paths.second, offset: 0, fraction: 0.25 } },
+    { id: "later", label: "*literal*\n[link](url)", position: { path: paths.first, offset: 0, fraction: 0.8 } },
+    { id: "early", label: "Start of section.", position: { path: paths.first, offset: 0, fraction: 0.1 } },
+    { id: "stale", label: "Missing chapter", position: { path: "removed.xhtml", offset: 0, fraction: 0 } },
+  ]);
+  await receive({ type: "ready" });
+  await receive({ type: "copyBookmarks" });
+  assert.deepEqual(messages.at(-1), { type: "bookmarksCopied", success: true });
+  assert.equal(clipboard.length, 1);
+  assert.match(clipboard[0], /^# 数据库读本\n\n## .+\n\n- Start of section\. \(10%\)\n- \\\*literal\\\* \\\[link\\\]\(url\) \(80%\)\n\n## .+\n\n- Second chapter \(25%\)\n$/u);
 });
