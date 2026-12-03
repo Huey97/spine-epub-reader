@@ -845,6 +845,36 @@ test("Enter and Shift+Enter step through the same search without starting anothe
   assert.equal(state.messages.filter((message) => message.type === "search").length, 1);
 });
 
+test("A narrow split keeps keyboard search stepping available until the sidebar closes", async (t) => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 468, height: 610 } });
+  const toggle = page.locator("#search-button");
+  const input = page.locator("#search-input");
+  const results = page.locator("#search-results button");
+  await toggle.press("Enter");
+  await input.fill("事务日志经过检查点");
+  await page.keyboard.press("Enter");
+  await page.getByText("46 matching passages.", { exact: true }).waitFor();
+  for (let index = 0; index < 9; index++) {
+    await page.keyboard.press("Enter");
+    assert.equal(await results.nth(index).getAttribute("aria-current"), "true");
+  }
+  await page.keyboard.press("Shift+Enter");
+  assert.equal(await results.nth(7).getAttribute("aria-current"), "true");
+  assert.equal(await input.evaluate((element) =>
+    document.activeElement === element &&
+    document.elementFromPoint(element.getBoundingClientRect().left + 12, element.getBoundingClientRect().top + 12) === element), true);
+  assert.equal(await text.locator("#para-8").evaluate(() =>
+    CSS.highlights.get("spine-search-match")?.values().next().value?.startContainer.parentElement.closest("p")?.id), "para-8");
+  assert.equal(state.messages.filter(({ type }) => type === "search").length, 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await results.nth(8).click();
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  await text.locator("#para-9:focus").waitFor();
+});
+
 test("The current nested contents entry follows scrolled and restored reading positions", async (t) => {
   const { page, text } = await browserReader(t);
   const current = page.locator('#toc button[aria-current="location"]');

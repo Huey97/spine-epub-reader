@@ -278,6 +278,8 @@ button:disabled { opacity: .45; }
     box-shadow: 5px 0 18px #0002;
   }
   #close-sidebar { display: grid; place-items: center; min-height: 28px; min-width: 28px; padding: 2px; font-size: 17px; }
+  #search-form { position: sticky; inset-block-start: 0; z-index: 1; background: var(--chrome); }
+  #search-results button { scroll-margin-block-start: 38px; }
 }
 @media (max-width: 500px) {
   .tool-label, .chapter-label { display: none; }

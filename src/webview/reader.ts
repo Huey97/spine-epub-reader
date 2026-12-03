@@ -412,10 +412,11 @@ function followLink(link: Target | string): void {
   }
 }
 
-function navigateFromSidebar(destination: Destination): void {
+function navigateFromSidebar(destination: Destination, keepSidebar = false): void {
   rememberPosition();
-  if (narrow.matches) setSidebar("closed");
-  loadChapter({ ...destination, focus: narrow.matches });
+  const dismiss = narrow.matches && !keepSidebar;
+  if (dismiss) setSidebar("closed");
+  loadChapter({ ...destination, focus: dismiss });
 }
 
 function navigate(direction: number): boolean {
@@ -512,11 +513,12 @@ function appendHits(hits: SearchHit[]): void {
     const matchedText = hit.excerpt.slice(hit.matchStart, end);
     match.textContent = matchedText;
     button.append(chapter, hit.excerpt.slice(0, hit.matchStart), match, hit.excerpt.slice(end));
-    button.addEventListener("click", () => {
+    button.addEventListener("click", (event) => {
       searchResults.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
       button.setAttribute("aria-current", "true");
       button.scrollIntoView({ block: "nearest" });
-      navigateFromSidebar({ path: hit.path, hit: { block: hit.block, text: matchedText } });
+      const stepping = event.detail === 0 && document.activeElement === searchInput;
+      navigateFromSidebar({ path: hit.path, hit: { block: hit.block, text: matchedText } }, stepping);
     });
     item.append(button);
     list.append(item);
