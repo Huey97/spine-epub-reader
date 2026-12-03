@@ -44,10 +44,12 @@ const readerOverrides = `
 `;
 const contentStyles = `
 @property ${proseGradientProperty} { syntax: "*"; inherits: false; }
-:root {
+:root:where(:not([data-spine-fixed])) {
   color-scheme: var(--spine-scheme, light);
   background-color: var(--spine-paper) !important;
   color: var(--spine-ink);
+}
+:root {
   scrollbar-color: var(--spine-rule) transparent;
   overflow-wrap: anywhere;
 }
@@ -166,7 +168,7 @@ html, body { margin: 0; }
   zoom: var(--spine-zoom, 1);
   overflow: hidden;
 }
-:where(:root[data-spine-fixed] body) {
+:where(:root[data-spine-fixed]) {
   background-color: white;
   color: black;
   color-scheme: light;
@@ -594,17 +596,21 @@ export class Surface {
 
   resize(): void {
     if (!this.chapter || !this.prefs || this.frame.hidden) return;
-    this.frameWidth = this.frame.clientWidth;
-    this.frameHeight = this.frame.clientHeight;
     const { viewport } = this.chapter;
     const root = this.doc.documentElement;
     let zoom = this.prefs.size / 100;
     if (viewport) {
-      zoom *= Math.min(this.frameWidth / viewport.width, this.frameHeight / viewport.height);
+      const stage = this.frame.parentElement!;
+      zoom *= Math.min(stage.clientWidth / viewport.width, stage.clientHeight / viewport.height);
       root.style.setProperty("--spine-width", viewport.width + "px");
       root.style.setProperty("--spine-height", viewport.height + "px");
     }
     zoom = Math.max(.02, zoom);
+    // A fixed page owns its document canvas. Keep the reader gutter outside the iframe.
+    this.frame.style.maxWidth = viewport ? Math.ceil(viewport.width * zoom) + "px" : "";
+    this.frame.style.maxHeight = viewport ? Math.ceil(viewport.height * zoom) + "px" : "";
+    this.frameWidth = this.frame.clientWidth;
+    this.frameHeight = this.frame.clientHeight;
     root.style.setProperty("--spine-zoom", String(zoom));
     // VS Code desktop disables Chromium's standardized zoom. Its CSSOM rectangles omit the reader zoom.
     this.rectScale = typeof root.currentCSSZoom === "number" ? 1 : zoom;

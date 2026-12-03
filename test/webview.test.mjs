@@ -339,6 +339,45 @@ test("VS Code high contrast restores dimmed text and preserves book artwork and 
   }
 });
 
+test("Fixed pages keep the publisher's root canvas and ink inside the page bounds", async (t) => {
+  const entries = testEntries();
+  entries[paths.fixed] = entries[paths.fixed]
+    .replace("</head>", "<style>html { background-color:#132d48; color:white }</style></head>");
+  const book = await Epub.open(await fixtureBytes(entries), "fixed-root-palette");
+  t.after(() => book.dispose());
+  const viewport = { width: 600, height: 350 };
+  async function openDarkPage(reader) {
+    const { page, text } = reader;
+    await page.locator("#appearance-button").click();
+    await page.locator("#theme").selectOption("dark");
+    await page.locator("#appearance-button").click();
+    await page.locator("#next").click();
+    await text.locator("#examples").waitFor();
+    await page.locator("#next").click();
+    await text.locator("#fixed-heading").waitFor();
+    return reader;
+  }
+  const { page, text } = await openDarkPage(await browserReader(t, { book, viewport }));
+  const canvas = () => text.locator("#fixed-heading").evaluate((node) => ({
+    paper: getComputedStyle(node.ownerDocument.documentElement).backgroundColor,
+    ink: getComputedStyle(node).color,
+    body: getComputedStyle(node.ownerDocument.body).backgroundColor,
+  }));
+  assert.deepEqual(await canvas(), { paper: "rgb(19, 45, 72)", ink: "rgb(255, 255, 255)", body: "rgba(0, 0, 0, 0)" });
+  const stage = await page.locator("#stage").boundingBox();
+  const frame = await page.locator("#chapter").boundingBox();
+  assert.ok(frame.x > stage.x + 60 && Math.abs((frame.x - stage.x) * 2 + frame.width - stage.width) < 2);
+  assert.ok(Math.abs(frame.width / frame.height - 640 / 480) < .01);
+  await page.locator("#previous").click();
+  await text.locator("#examples").waitFor();
+  assert.equal((await page.locator("#chapter").boundingBox()).width, stage.width);
+
+  const plain = await openDarkPage(await browserReader(t, { viewport }));
+  assert.deepEqual(await plain.text.locator("#fixed-heading").evaluate((node) =>
+    [getComputedStyle(node.ownerDocument.documentElement).backgroundColor, getComputedStyle(node).color]),
+    ["rgb(255, 255, 255)", "rgb(0, 0, 0)"]);
+});
+
 test("Reading fonts follow passage language and keep highlighted technical text monospaced", async (t) => {
   const { page, text } = await browserReader(t, { book: contrastBook });
   const families = () => text.locator("#sample-sc").evaluate((node) => {
