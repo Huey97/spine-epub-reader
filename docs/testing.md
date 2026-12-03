@@ -55,13 +55,15 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 
 在同一 Linux x64 主机、VS Code 1.106.3 上测试已打包的两个 Spine 版本和 Office Viewer 4.2.3。各自使用独立配置，操作系统文件缓存自然保留。用同一生成器创建的图文 EPUB 为 74.3 MiB，共 72 章，每章包含一张 600 × 600 的 PNG。打开计时从 Quick Open 选中文件到 Webview 内首张图片解码完成。切章计时从点击「下一页」到目标章节图像解码完成，连续测 10 次。
 
-| 测量 | Spine 0.5.0 | Spine 0.5.1 | Office Viewer 4.2.3 |
-| --- | ---: | ---: | ---: |
-| 大样书首图 | 354 ms | 347 ms | 2,643 ms |
-| 大样书切章中位数 | 117 ms | 100 ms | — |
-| 大样书切章 P95 | 151 ms | 134 ms | — |
+| 测量 | Spine 0.5.0 | Spine 0.5.1 | Zovo EPUB Viewer 0.2.7 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: | ---: |
+| 大样书首图 | 354 ms | 347 ms | 674 ms | 2,643 ms |
+| 大样书切章中位数 | 117 ms | 100 ms | — | — |
+| 大样书切章 P95 | 151 ms | 134 ms | — | — |
 
 表中每个版本各取一轮。另一次安装回归中，Spine 0.5.1 首图为 346 ms，切章中位数 100 ms、P95 为 133 ms。Office Viewer 的加载状态完全结束为 10,979 ms，该指标与首图解码分开计时。Spine 在较小中文样书上的首图单次计时分别为 545 ms 与 570 ms。书籍结构、硬件、缓存与打开顺序都会影响结果。
+
+Zovo 使用其 Marketplace 发布的 0.2.7 VSIX，在同一主机的独立 VS Code 配置打开同一生成样书，直到首张 600 × 600 图片解码完成。横线表示该项未测。 [Zovo EPUB Viewer](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)
 
 同一生成 EPUB 的 Node.js 24.22.3 引擎基准每轮重新打开书籍，共 12 轮。查询 `Chapter 1` 命中 11 个段落，首批结果中位数为 0.2 ms、P95 为 1.0 ms，完整扫描中位数为 12.9 ms、P95 为 21.1 ms。从打开归档到首章准备完成的中位数为 9.3 ms、P95 为 33.4 ms。 [基准脚本](../scripts/measure.mjs)
 

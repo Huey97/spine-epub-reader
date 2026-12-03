@@ -1,0 +1,25 @@
+name: Reading or rendering problem
+description: Report a problem that can be reproduced with Spine EPUB Reader.
+title: "[Reader] "
+labels: [bug]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the Spine version, VS Code version, operating system, and theme if relevant.
+      placeholder: Spine 0.5.1, VS Code 1.106.3, Linux, Dark Modern
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and result
+      description: List the steps, describe what happened, and say what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshot or small sample EPUB
+      description: If you can share one, attach a screenshot or a minimal book that shows the issue.

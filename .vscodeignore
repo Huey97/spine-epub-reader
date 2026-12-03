@@ -1,5 +1,6 @@
 .gitignore
 .vscodeignore
+.github/**
 package-lock.json
 tsconfig.json
 src/**

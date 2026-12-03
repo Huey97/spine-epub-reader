@@ -38,20 +38,6 @@
 - **跨章查阅后回到原段落。** Ctrl/Cmd+F 搜索全书，结果随章节处理陆续出现。打开结果时，正文会高亮匹配文字。可按印刷页码跳转、就地查脚注并返回原段落。Ctrl/Cmd+Shift+F 仍可搜索 VS Code 工作区。
 - **离线阅读，状态保存在扩展宿主。** 进度、书签和排版偏好由扩展宿主保存。Spine 没有遥测。
 
-### 图文样书性能
-
-同一台 Linux x64 主机，VS Code 1.106.3，使用同一本 74.3 MiB、共 72 章的图文 EPUB。
-
-| 实测耗时 | Spine 0.5.1 | Spine 0.5.0 | Office Viewer 4.2.3 |
-| --- | ---: | ---: | ---: |
-| 从 Quick Open 打开到首图解码完成 | 347 ms | 354 ms | 2,643 ms |
-| 切章到插图解码完成，10 次中位数 | 100 ms | 117 ms | — |
-| 切章到插图解码完成，10 次 P95 | 134 ms | 151 ms | — |
-
-每个版本各测一轮，使用独立的 VS Code 配置。横线表示该项未测。 [测试条件与其他数据](docs/testing.md#051-性能对照)
-
-同一本书的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **12.9 ms**。 [基准脚本](scripts/measure.mjs)
-
 ## 安装
 
 使用带 Node.js 扩展宿主的 **VS Code 1.106+**。
@@ -71,6 +57,21 @@
   }
 }
 ```
+
+## 性能实测
+
+同一台 Linux x64 主机，VS Code 1.106.3，使用同一本 **74.3 MiB、共 72 章的图文 EPUB**。
+
+| 阅读器 | 从 Quick Open 打开到首图解码完成 |
+| --- | ---: |
+| **Spine 0.5.1** | **347 ms** |
+| Spine 0.5.0 | 354 ms |
+| Zovo EPUB Viewer 0.2.7 | 674 ms |
+| Office Viewer 4.2.3 | 2,643 ms |
+
+连续测 10 次切章到插图解码完成，Spine 0.5.1 的中位数为 **100 ms**、P95 为 **134 ms**，0.5.0 分别为 117 ms、151 ms。桌面表格每个版本各取一轮，使用独立的 VS Code 配置。 [测试方法与复测数据](docs/testing.md#051-性能对照)
+
+同一本书的 Node.js 引擎基准测了 12 次。首批搜索结果的中位数为 **0.2 ms**，完成搜索为 **12.9 ms**。 [基准脚本](scripts/measure.mjs)
 
 ## 阅读
 
@@ -142,6 +143,6 @@ code --extensionDevelopmentPath="$PWD"
 - [EPUB 阅读器调研](docs/research.md)
 - [Marketplace 发布说明](docs/publishing.md)
 
-反馈排版问题时，请提供操作系统、VS Code 版本、复现步骤和可公开分享的 EPUB。测试书籍由 `test/fixtures.mjs` 生成。[提交 Issue](https://github.com/Huey97/spine-epub-reader/issues)
+遇到阅读或排版问题时，可通过反馈表提供环境和复现步骤。用 `test/fixtures.mjs` 生成的小样书也能帮助复现书内样式问题。 [提交问题](https://github.com/Huey97/spine-epub-reader/issues/new?template=reading-problem.yml)
 
 [MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

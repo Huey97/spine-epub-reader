@@ -38,20 +38,6 @@
 - **Research across chapters.** Ctrl/Cmd+F shows matches as chapters finish. Open a result to highlight the matching words in the book. Jump by printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F remains VS Code workspace search.
 - **Read offline with local state.** Reading position, bookmarks, and typography stay with the extension host. Spine has no telemetry.
 
-### Performance on an illustrated book
-
-VS Code 1.106.3 on one Linux x64 host, using the same 74.3 MiB EPUB with 72 illustrated chapters.
-
-| Measured time | Spine 0.5.1 | Spine 0.5.0 | Office Viewer 4.2.3 |
-| --- | ---: | ---: | ---: |
-| Quick Open to first decoded illustration | 347 ms | 354 ms | 2,643 ms |
-| Chapter change to decoded illustration, median of 10 | 100 ms | 117 ms | — |
-| Chapter change to decoded illustration, P95 of 10 | 134 ms | 151 ms | — |
-
-These are single-run measurements for each build, with separate VS Code profiles on the same host. A dash indicates a timing we did not measure. [Test setup and additional results](docs/testing.md#051-性能对照)
-
-In a separate Node.js benchmark on that book, the first search batch arrived in **0.2 ms median** and the full scan finished in **12.9 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
-
 ## Install
 
 Use **VS Code 1.106+** with a Node.js extension host.
@@ -71,6 +57,21 @@ If another extension is your EPUB default, use **Open with Spine EPUB Reader** f
   }
 }
 ```
+
+## Benchmarks
+
+VS Code 1.106.3 on one Linux x64 host, using a **74.3 MiB EPUB with 72 illustrated chapters**.
+
+| Reader | Quick Open to first decoded illustration |
+| --- | ---: |
+| **Spine 0.5.1** | **347 ms** |
+| Spine 0.5.0 | 354 ms |
+| Zovo EPUB Viewer 0.2.7 | 674 ms |
+| Office Viewer 4.2.3 | 2,643 ms |
+
+In 10 chapter changes, Spine 0.5.1 measured **100 ms median and 134 ms P95** through image decoding. Spine 0.5.0 measured 117 ms and 151 ms. These single-run desktop measurements used separate VS Code profiles on the same host. [Test setup and repeat-run results](docs/testing.md#051-性能对照)
+
+In a separate Node.js benchmark on the same book, the first search batch arrived in **0.2 ms median** and the full scan finished in **12.9 ms median** over 12 runs. These timings measure the EPUB engine. [Benchmark script](scripts/measure.mjs)
 
 ## Reading
 
@@ -142,6 +143,6 @@ Run `npm test` for the parser and extension host. For the Webview suite, run `np
 - [EPUB reader comparison](docs/research.md)
 - [Marketplace publishing](docs/publishing.md)
 
-When reporting a rendering issue, include your OS, VS Code version, steps to reproduce, and an EPUB you can share. Generated test books live in `test/fixtures.mjs`. [Open an issue](https://github.com/Huey97/spine-epub-reader/issues)
+Use the issue form for a reading or rendering problem. Small EPUBs built with `test/fixtures.mjs` help reproduce publisher-style issues. [Report a problem](https://github.com/Huey97/spine-epub-reader/issues/new?template=reading-problem.yml)
 
 [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
