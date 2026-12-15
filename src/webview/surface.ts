@@ -1,5 +1,6 @@
-import { defaults, proseGradientProperty, type Chapter, type Position, type Preferences, type Target } from "../model";
+import { defaults, proseGradientProperty, type Chapter, type ImageAsset, type Position, type Preferences, type Target } from "../model";
 import type { Illustration } from "./illustrations";
+import { nextImageRequest, ScanPages, scanStyles } from "./scans";
 import { findSearchRanges } from "./search-highlight";
 import { translate, type Language } from "./strings";
 import { spaceMixedText } from "./text-spacing";
@@ -144,7 +145,14 @@ html, body { margin: 0; }
 :where([data-spine-table-scroll] > table) { display: table; }
 :where([data-spine-table-scroll] th:has(wbr)) { text-wrap: wrap; }
 :where([data-spine-table-scroll] th :is(code, kbd, samp):has(wbr)) { overflow-wrap: break-word; }
-:where(:root:not([data-spine-fixed])) :where(pre) { white-space: pre; border: 1px solid var(--spine-rule); border-radius: 4px; padding: .8em 1em; tab-size: 4; }
+:where(:root:not([data-spine-fixed])) :where(pre) {
+  white-space: pre;
+  border: 1px solid var(--spine-rule);
+  border-radius: 6px;
+  padding: .8em 1em;
+  tab-size: 4;
+  background-color: color-mix(in srgb, var(--spine-ink) 3%, var(--spine-paper));
+}
 :where(:root:not([data-spine-fixed])) :where(code, kbd, samp, pre) { font-family: ${monospace}; font-size: .91em; }
 :where(:root:not([data-spine-fixed])) :where(pre code) { font-size: inherit; }
 /* A normal glyph in an italic font also works on systems without Mathematical Alphanumeric Symbols. */
@@ -186,6 +194,7 @@ html, body { margin: 0; }
 [data-spine-inspect]:hover { border-color: var(--spine-link); }
 [data-spine-inspect]:focus-visible { outline: 2px solid var(--spine-link); outline-offset: 2px; }
 [data-spine-inspect][hidden] { display: none !important; }
+${scanStyles}
 :root[data-spine-fixed] { overflow: auto !important; }
 :root[data-spine-fixed] body {
   position: relative !important;
@@ -215,6 +224,7 @@ interface Callbacks {
   key: (event: KeyboardEvent) => void;
   dismiss?: () => void;
   inspect?: (image: Illustration, opener: HTMLButtonElement) => void;
+  image?: (id: number, index: number) => void;
 }
 
 export interface Destination {
@@ -243,6 +253,9 @@ export class Surface {
   private readonly assets = new Map<number, string>();
   private readonly rasterAssets = new Set<string>();
   private readonly inspect?: Callbacks["inspect"];
+  private readonly requestImage?: Callbacks["image"];
+  private deferred?: { id: number; button: HTMLButtonElement; label: string; alt: string };
+  scans?: ScanPages;
   private markers: HTMLElement[] = [];
   private blocks = new Map<number, HTMLElement>();
   private chapter?: Chapter;
@@ -262,6 +275,7 @@ export class Surface {
     this.win = frame.contentWindow as Window & typeof globalThis;
     this.sheets = this.doc.querySelector("#book-styles")!;
     this.inspect = calls.inspect;
+    this.requestImage = calls.image;
     if (calls.scroll) this.doc.addEventListener("scroll", (event) => {
       if (event.target === this.doc || event.target === this.readingScroller) {
         const anchor = this.searchAnchor;
@@ -355,6 +369,9 @@ export class Surface {
   }
 
   private releaseAssets(): void {
+    this.cancelDeferred();
+    this.scans?.dispose();
+    this.scans = undefined;
     for (const url of this.assets.values()) URL.revokeObjectURL(url);
     this.assets.clear();
     this.rasterAssets.clear();
@@ -395,6 +412,10 @@ export class Surface {
       }
     }
     this.doc.body.replaceChildren(template.content);
+    if (chapter.scanCount && this.requestImage && this.inspect) {
+      this.scans = new ScanPages(this.doc, this.language, this.requestImage, this.inspect);
+    }
+    this.doc.documentElement.toggleAttribute("data-spine-scans", !!this.scans);
     this.doc.documentElement.removeAttribute("data-spine-text-background");
     this.doc.body.removeAttribute("data-spine-text-background");
     if (!chapter.viewport && [chapter.styles, chapter.body.style, chapter.html.style, chapter.markup]
@@ -410,7 +431,11 @@ export class Surface {
     }
     this.markers = Array.from(this.doc.querySelectorAll<HTMLElement>("[data-spine-block]"));
     this.blocks = new Map(this.markers.map((element) => [Number(element.dataset.spineBlock), element]));
-    this.doc.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
+    if (!this.scans) this.doc.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
+      if (image.dataset.spineDeferred !== undefined) {
+        this.installDeferred(image);
+        return;
+      }
       this.watchImage(image);
       if (this.inspect && !chapter.viewport && image.isConnected) this.watchIllustration(image, this.inspect);
     });
@@ -418,7 +443,7 @@ export class Surface {
     this.frame.hidden = false;
     this.apply(prefs);
     const shown = this.jump(destination);
-    if (shown && (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined)) {
+    if (!this.scans && shown && (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined)) {
       const version = this.layoutVersion;
       const initial = this.scrollPosition;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
@@ -463,6 +488,63 @@ export class Surface {
     const alt = image.getAttribute("alt")?.trim();
     badge.textContent = alt ? label + " · " + alt : label;
     return badge;
+  }
+
+  private installDeferred(image: HTMLImageElement): void {
+    const request = this.requestImage;
+    if (!request) {
+      image.replaceWith(this.imagePlaceholder(image));
+      return;
+    }
+    const index = Number(image.dataset.spineDeferred);
+    const alt = image.alt.trim();
+    const label = translate("viewImage", this.language) + (alt ? " · " + alt.slice(0, 100) : "");
+    const button = this.doc.createElement("button");
+    button.type = "button";
+    button.id = image.id;
+    button.dataset.spineInspect = "";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      if (this.deferred?.button === button) return;
+      this.cancelDeferred();
+      button.textContent = translate("loadingImage", this.language);
+      const id = nextImageRequest();
+      this.deferred = { id, button, label, alt };
+      request(id, index);
+    });
+    const link = image.closest("a[href]");
+    if (link) {
+      image.replaceWith(this.doc.createTextNode(alt || translate("illustration", this.language)));
+      link.after(button);
+    } else image.replaceWith(button);
+  }
+
+  private cancelDeferred(): void {
+    if (this.deferred) this.deferred.button.textContent = this.deferred.label;
+    this.deferred = undefined;
+  }
+
+  async receiveImage(id: number, asset?: ImageAsset): Promise<void> {
+    if (this.scans) return this.scans.receive(id, asset);
+    const request = this.deferred;
+    if (!request || request.id !== id || !this.inspect) return;
+    const { button, alt } = request;
+    const image = new Image();
+    if (asset) {
+      image.src = URL.createObjectURL(new Blob([new Uint8Array(asset.bytes)], { type: asset.mime }));
+      await image.decode().catch(() => {});
+    }
+    const release = () => { if (asset) URL.revokeObjectURL(image.src); };
+    if (this.deferred !== request) return release();
+    this.cancelDeferred();
+    if (!image.naturalWidth) {
+      button.textContent = translate("retryImage", this.language);
+      return release();
+    }
+    const language = button.closest("[lang]")?.getAttribute("lang") ?? "";
+    this.inspect({ url: image.src, width: image.naturalWidth, height: image.naturalHeight, alt,
+      caption: alt, language, captionLanguage: language, release }, button);
   }
 
   private watchIllustration(image: HTMLImageElement, inspect: NonNullable<Callbacks["inspect"]>): void {
@@ -612,7 +694,7 @@ export class Surface {
       followsScroll.set(element, moves);
       return moves;
     };
-    for (const element of this.blocks.values()) {
+    for (const element of this.scans?.buttons ?? this.blocks.values()) {
       // Sticky and fixed passages need not stay in scroll order as the reader moves.
       if (!movesWithReading(element)) continue;
       const rect = element.getBoundingClientRect();
@@ -650,6 +732,12 @@ export class Surface {
     const rootMode = this.win.getComputedStyle(root).writingMode;
     const mode = rootMode === "horizontal-tb" ? this.win.getComputedStyle(this.doc.body).writingMode : rootMode;
     this.horizontalFlow = viewport || mode === "horizontal-tb" ? 0 : mode.endsWith("-rl") ? -1 : 1;
+    const last = this.scans?.buttons.at(-1);
+    if (last) {
+      // Even a short page at the end of a tall split can be aligned to the top.
+      const tail = (this.readingViewport - this.blockSize(last.getBoundingClientRect())) / zoom;
+      root.style.setProperty("--spine-tail", Math.max(0, tail) + "px");
+    }
     this.refreshMarkers();
   }
 
@@ -662,6 +750,7 @@ export class Surface {
   }
 
   jump(destination: Destination): boolean {
+    this.cancelDeferred();
     this.layoutVersion++;
     this.jumpAnchor = undefined;
     this.clampedPosition = undefined;
@@ -776,6 +865,7 @@ export class Surface {
   }
 
   bookmarkLabel(saved: Position): string {
+    if (this.scans) return this.scans.label(this.scanIndex());
     const text = saved.block === undefined ? this.markers[0] : this.blocks.get(saved.block);
     const label = (text?.textContent ?? "").replace(/\s+/g, " ").trim();
     if (label.length <= 120) return label;
@@ -899,6 +989,26 @@ export class Surface {
     return false;
   }
 
+  private markerIndex(boundary: number): number {
+    let low = 0;
+    let high = this.markers.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (this.blockStart(this.markers[middle]!.getBoundingClientRect()) <= boundary) low = middle + 1;
+      else high = middle;
+    }
+    return Math.max(0, low - 1);
+  }
+
+  scanIndex(): number {
+    return this.markerIndex(13);
+  }
+
+  scanPosition(index: number): Position {
+    const page = this.scans!.buttons[index]!;
+    return { path: this.chapter!.path, block: Number(page.dataset.spineBlock), offset: 0, fraction: 0 };
+  }
+
   capture(): Position | undefined {
     if (!this.chapter || this.frame.hidden) return;
     const current = this.scrollPosition;
@@ -906,14 +1016,7 @@ export class Surface {
     if (this.clampedPosition && max - current <= 1) return { ...this.clampedPosition };
     this.clampedPosition = undefined;
     const fraction = max > 0 ? Math.min(1, Math.max(0, current / max)) : 1;
-    let low = 0;
-    let high = this.markers.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (this.blockStart(this.markers[middle]!.getBoundingClientRect()) <= 12) low = middle + 1;
-      else high = middle;
-    }
-    const marker = this.markers[Math.max(0, low - 1)];
+    const marker = this.markers[this.markerIndex(this.scans ? 13 : 12)];
     const rect = marker?.getBoundingClientRect();
     const size = rect ? this.blockSize(rect) : 0;
     const offset = rect && size > 0 ? Math.max(0, Math.min(1, (12 - this.blockStart(rect)) / size)) : 0;

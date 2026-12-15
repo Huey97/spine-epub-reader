@@ -189,3 +189,17 @@ export function largeEntries(count = 72) {
     '</metadata><manifest>' + manifest.join("") + '</manifest><spine>' + spine.join("") + '</spine></package>';
   return entries;
 }
+
+// A single XHTML file with many distinct pages, each at a stable aspect ratio.
+// The final page has different pixels to detect a stale response after a jump.
+export function scanEntries(count = 541, png = illustration(48, 68)) {
+  const entries = testEntries();
+  const pages = [];
+  for (let page = 1; page <= count; page++) {
+    const name = 'scan-' + page + '.png';
+    entries['OPS/Art/' + name] = page === count ? illustration(60, 84) : png;
+    pages.push(`<p id="page-${page}"><img src="../Art/${name}" width="2176" height="3040" alt="Sheet ${page}"/></p>`);
+  }
+  entries[paths.first] = xhtml('<div id="start">' + pages.join('') + '</div>');
+  return entries;
+}

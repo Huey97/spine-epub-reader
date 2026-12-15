@@ -1,4 +1,4 @@
-import { type Chapter } from "../model";
+import type { Chapter, ImageAsset } from "../model";
 import { Archive, MiB } from "./archive";
 import type { Publication } from "./package";
 import { resolveReference } from "./paths";
@@ -11,10 +11,40 @@ const imageExtension = new Map([
   ["svg", "image/svg+xml"], ["avif", "image/avif"], ["bmp", "image/bmp"],
 ]);
 
+interface ImageSource { path: string; mime: string }
+
+// Archive paths never come from the Webview. This index expires with the chapter.
+export const imageSources = new WeakMap<Chapter, ImageSource[]>();
+
+export function rasterSource(book: Publication, base: string, href: string): ImageSource | undefined {
+  const target = href.trim() && resolveReference(base, href);
+  if (!target || target.fragment) return;
+  const mime = book.images.get(target.path) ?? imageExtension.get(target.path.split(".").at(-1)!.toLowerCase());
+  if (!mime || !/^image\/(jpeg|png|webp|avif|gif|bmp)$/.test(mime)) return;
+  return { path: target.path, mime };
+}
+
+export async function readImage(archive: Archive, chapter: Chapter, index: number): Promise<ImageAsset | undefined> {
+  if (!Number.isSafeInteger(index) || index < 0) return;
+  const source = imageSources.get(chapter)?.[index];
+  if (!source) return;
+  const bytes = await archive.read(source.path, maxAsset);
+  return { mime: source.mime, bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+}
+
 export class ChapterAssets {
   readonly assets: Chapter["assets"] = [];
   private readonly paths = new Map<string, string | undefined>();
   private total = 0;
+  readonly deferred: ImageSource[] = [];
+
+  defer(base: string, href: string): number | undefined {
+    const source = rasterSource(this.book, base, href);
+    if (!source || this.deferred.length >= 20_000) return;
+    const size = this.archive.size(source.path);
+    if (!size || size > maxAsset || this.total + size <= maxAssetBytes && this.assets.length < maxAssets) return;
+    return this.deferred.push(source) - 1;
+  }
 
   constructor(private readonly archive: Archive, private readonly book: Publication) {}
 

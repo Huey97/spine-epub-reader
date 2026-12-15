@@ -6,6 +6,7 @@ export interface Illustration {
   caption: string;
   language: string;
   captionLanguage: string;
+  release?: () => void;
 }
 
 const zoomLevels = [.125, .25, .5, .75, 1, 1.5, 2, 3, 4];
@@ -71,10 +72,11 @@ export class Illustrations {
 
   close(restoreFocus = true): void {
     if (!this.current) return;
-    const { opener } = this.current;
+    const { opener, illustration } = this.current;
     this.current = undefined;
     this.dialog.close();
     this.image.removeAttribute("src");
+    illustration.release?.();
     if (restoreFocus && opener.isConnected) opener.focus({ preventScroll: true });
   }
 

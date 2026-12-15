@@ -58,6 +58,11 @@ export interface BookInfo {
 
 export const proseGradientProperty = "--spine-prose-gradient";
 
+export interface ImageAsset {
+  mime: string;
+  bytes: Uint8Array;
+}
+
 export interface Chapter {
   path: string;
   markup: string;
@@ -65,7 +70,8 @@ export interface Chapter {
   body: Record<string, string>;
   html: Record<string, string>;
   viewport?: { width: number; height: number };
-  assets: { mime: string; bytes: Uint8Array }[];
+  assets: ImageAsset[];
+  scanCount?: number;
   omittedImages: number;
 }
 
@@ -156,6 +162,7 @@ export type FromReader =
   | { type: "ready" }
   | ({ type: "chapter"; id: number } & SectionLocation)
   | ({ type: "prefetchChapter"; id: number } & SectionLocation)
+  | ({ type: "image"; id: number; index: number } & SectionLocation)
   | { type: "footnote"; path: string; id: number }
   | { type: "saveBookmark"; position: Position; label: string }
   | { type: "removeBookmark"; id: string }
@@ -165,11 +172,13 @@ export type FromReader =
   | { type: "search"; query: string; id: number }
   | { type: "cancelSearch" }
   | { type: "workspaceSearch" }
+  | { type: "quickOpen" | "commandPalette" }
   | { type: "external"; url: string };
 
 export type ToReader =
   | { type: "book"; book: BookInfo; preferences: Preferences; position?: Position; bookmarks: Bookmark[] }
   | { type: "chapter"; chapter: Chapter; id: number }
+  | { type: "image"; id: number; asset?: ImageAsset }
   | ({ type: "prefetchedChapter"; chapter: Chapter; id: number } & SectionLocation)
   | { type: "footnote"; chapter?: Chapter; id: number }
   | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" }

@@ -12,6 +12,7 @@ interface Options {
 }
 
 function preview(chapter: Chapter, fragment: string): Chapter | undefined {
+  if (chapter.scanCount) return;
   const template = document.createElement("template");
   template.innerHTML = chapter.markup;
   const target = template.content.getElementById(fragment);

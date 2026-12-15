@@ -2,9 +2,10 @@ import { defaultTreeAdapter, html as htmlSyntax, serialize, type DefaultTreeAdap
 import { BookError, type Chapter, type SearchHit, type Section, type Target } from "../model";
 import { collapseSearchSpacing, passageSpacingElements } from "../search-text";
 import { Archive, decodeText, MiB } from "./archive";
-import { ChapterAssets } from "./assets";
+import { ChapterAssets, imageSources } from "./assets";
 import { htmlAttribute, htmlElements, parseContent, type Publication } from "./package";
 import { externalReference, resolveReference } from "./paths";
+import { scanChapter } from "./scans";
 import { ChapterStyles } from "./styles";
 
 export const maxChapterText = 3 * MiB;
@@ -372,6 +373,10 @@ function setLink(node: Html.Element, target: Target | undefined, external: strin
 export async function renderChapter(archive: Archive, book: Publication, section: Section,
   sections: ReadonlyMap<string, Section>): Promise<Chapter> {
   const chapter = parseChapter(decodeText(await archive.read(section.path, maxChapterText)), section.path, book.xhtml.has(section.path));
+  if (!section.fixed) {
+    const scans = scanChapter(book, section.path, chapter.body, chapter.nodes);
+    if (scans) return scans;
+  }
   const assets = new ChapterAssets(archive, book);
   const css = new ChapterStyles(archive, assets);
   const styles: string[] = [];
@@ -414,6 +419,13 @@ export async function renderChapter(archive: Archive, book: Publication, section
       if (candidates && tag !== "image") node.attrs.push({ name: "srcset", value: candidates });
       if ((src || href || srcset) && !url && !candidates && tag !== "source") {
         const picture = node.parentNode;
+        if (tag === "img" && !section.fixed && !srcset && picture?.nodeName !== "picture") {
+          const index = assets.defer(base, src);
+          if (index !== undefined) {
+            node.attrs.push({ name: "data-spine-deferred", value: String(index) });
+            continue;
+          }
+        }
         const hasSource = picture?.nodeName === "picture" && htmlElements(picture)
           .some((sibling) => sibling.tagName === "source" && htmlAttribute(sibling, "srcset"));
         if (!hasSource) omittedImages++;
@@ -423,7 +435,7 @@ export async function renderChapter(archive: Archive, book: Publication, section
   }
 
   const dimensions = viewport(chapter, section);
-  return {
+  const rendered: Chapter = {
     path: section.path,
     markup: serialize(chapter.body),
     styles: styles.join("\n"),
@@ -433,4 +445,6 @@ export async function renderChapter(archive: Archive, book: Publication, section
     assets: assets.assets,
     omittedImages,
   };
+  if (assets.deferred.length) imageSources.set(rendered, assets.deferred);
+  return rendered;
 }

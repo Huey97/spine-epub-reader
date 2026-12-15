@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { Epub } from "../dist/test/epub/index.mjs";
 import { viewHtml } from "../dist/test/webview/html.mjs";
-import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, xhtml } from "./fixtures.mjs";
+import { scanEntries, fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, xhtml } from "./fixtures.mjs";
 
 let browser, server, origin, book, contrastBook;
 const css = await readFile(new URL("../media/reader.css", import.meta.url));
@@ -111,6 +111,11 @@ async function browserReader(t, options = {}) {
       }
       const chapter = await currentBook.chapter(message.path, message.occurrence);
       response = { type: message.type, id: message.id, chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) } };
+    } else if (message.type === "image") {
+      if (options.holdScan?.index === message.index) await options.holdScan.release;
+      const asset = !options.scanFailures?.delete(message.index) &&
+        await currentBook.image(message.path, message.index, message.occurrence);
+      response = { type: "image", id: message.id, asset: asset && { mime: asset.mime, bytes: [...asset.bytes] } };
     } else if (message.type === "saveBookmark") {
       const existing = state.bookmarks.some((entry) => entry.position.path === message.position.path &&
         entry.position.block === message.position.block && entry.position.occurrence === message.position.occurrence);
@@ -2044,5 +2049,154 @@ test("Damaged files show a clear error and end the loading state", async (t) => 
   assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
   assert.equal(await page.locator("#chapter").isVisible(), false);
   assert.equal(await page.locator("#retry-chapter").isVisible(), false);
+  assert.deepEqual(state.errors, []);
+});
+
+async function scanReader(t, options = {}) {
+  const scanned = await Epub.open(await fixtureBytes(scanEntries()), "Scanned book");
+  t.after(() => scanned.dispose());
+  const reader = await browserReader(t, { ...options, book: scanned });
+  const { page, text } = reader;
+  const show = async (number) => {
+    await page.locator("#jump-button").click();
+    await page.locator("#jump-number").fill(String(number));
+    await page.locator("#jump-number").press("Enter");
+    await page.locator("#progress").filter({ hasText: "Scan " + number + " / 541" }).waitFor();
+  };
+  const decode = async (number) => text.locator(`[data-spine-scan="${number}"] img[src]`).evaluate(async (img) => {
+    await img.decode();
+    return img.naturalWidth;
+  });
+  return { ...reader, show, decode };
+}
+
+test("Uninterrupted scans jump to the last page, release old blobs and reopen bookmarked pages", async (t) => {
+  const { page, text, state, decode, show } = await scanReader(t, { prefetch: true });
+  assert.equal(await decode(1), 48);
+  assert.ok(await page.locator("#previous").isDisabled());
+  await show(440);
+  await decode(440);
+  await page.locator("#next").click();
+  await decode(441);
+  assert.equal(await page.locator("#progress").innerText(), "Scan 441 / 541");
+  await page.locator("#bookmarks-button").click();
+  await page.locator("#add-bookmark").click();
+  await page.locator("#bookmarks-list").getByText("Scan 441").first().waitFor();
+  await show(541);
+  assert.equal(await decode(541), 60);
+  assert.ok(await text.locator("img[src]").count() <= 5);
+  assert.equal(await text.locator("#page-1 img").getAttribute("src"), null);
+  await text.locator("#page-541 button").click();
+  await page.locator("#illustration-dialog").waitFor();
+  assert.equal(await page.locator("#illustration-dialog figcaption").innerText(), "Scan 541");
+  await page.keyboard.press("Escape");
+  await page.locator("#back").click();
+  await page.locator("#progress").filter({ hasText: "Scan 441 / 541" }).waitFor();
+  await page.locator("#previous").click();
+  await page.locator("#progress").filter({ hasText: "Scan 440 / 541" }).waitFor();
+  await page.reload();
+  await decode(440);
+  await page.locator("#progress").filter({ hasText: "Scan 440 / 541" }).waitFor();
+  await page.locator("#bookmarks-list li button").first().click();
+  await page.locator("#progress").filter({ hasText: "Scan 441 / 541" }).waitFor();
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.locator("#close-sidebar").click();
+  await show(541);
+  await decode(541);
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await page.locator("#previous").click();
+  await decode(541);
+  await page.locator("#progress").filter({ hasText: "Scan 541 / 541" }).waitFor();
+  assert.ok(state.messages.filter(({ type }) => type === "image").length < 35);
+  assert.deepEqual(state.errors, []);
+});
+
+test("A delayed scan does not appear after a distant jump, and a failed page can retry", async (t) => {
+  const first = Promise.withResolvers();
+  const { page, text, state, show, decode } = await scanReader(t, {
+    holdScan: { index: 0, release: first.promise }, scanFailures: new Set([540]),
+  });
+  await show(541);
+  first.resolve();
+  const retry = text.locator("#page-541 button[data-failed]");
+  await retry.waitFor();
+  assert.match(await retry.innerText(), /Retry/);
+  await retry.click();
+  assert.equal(await decode(541), 60);
+  assert.equal(await text.locator("#page-1 img").getAttribute("src"), null);
+  await text.locator("#page-290").evaluate((p) => p.scrollIntoView());
+  await decode(290);
+  await page.locator("#progress").filter({ hasText: "Scan 290 / 541" }).waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+test("Focus mode keeps the same paragraph, restores the sidebar and reveals book search", async (t) => {
+  const { page, text } = await browserReader(t);
+  await text.locator("#para-18").evaluate((node) => node.scrollIntoView());
+  await page.waitForFunction(() => document.querySelector("#progress-bar").value > 0);
+  const top = () => text.locator("#para-18").evaluate((node) => node.getBoundingClientRect().top);
+  await page.locator("#focus-button").click();
+  assert.equal(await page.locator(".toolbar, .sidebar, .reading-footer").first().isVisible(), false);
+  assert.equal(await page.locator("#chapter").evaluate((el) => el.clientHeight), 800);
+  await page.waitForFunction(() => Math.abs(document.querySelector("#chapter").contentDocument.querySelector("#para-18").getBoundingClientRect().top) < 20);
+  await page.keyboard.press("Escape");
+  await page.locator("#sidebar").waitFor();
+  assert.ok(Math.abs(await top()) < 28);
+  await page.locator("#focus-button").click();
+  await page.keyboard.press("Control+f");
+  await page.locator("#search-input").waitFor();
+  assert.equal(await page.locator("#leave-focus").isVisible(), false);
+});
+
+test("Jump dialog validates chapter numbers and keeps a return path from a percentage or chapter", async (t) => {
+  const { page, text } = await browserReader(t, { chinese: true, viewport: { width: 350, height: 430 } });
+  const jump = page.locator("#jump-button");
+  await jump.click();
+  const number = page.locator("#jump-number");
+  await number.fill("5");
+  await number.press("Enter");
+  assert.equal(await page.locator("#jump-dialog").isVisible(), true);
+  await page.keyboard.press("Escape");
+  await page.locator("#jump-dialog").waitFor({ state: "hidden" });
+  await jump.click();
+  await page.locator("#jump-percent").fill("50");
+  await page.locator("#jump-percent").press("Enter");
+  const fraction = () => text.locator("html").evaluate((root) => scrollY / (root.scrollHeight - root.clientHeight));
+  assert.ok(Math.abs(await fraction() - .5) < .005);
+  await jump.click();
+  await number.fill("2");
+  assert.equal(await page.locator("#jump-percent").inputValue(), "0");
+  await number.press("Enter");
+  await text.locator("#examples").waitFor();
+  await page.locator("#back").click();
+  await text.locator("#start").waitFor();
+  assert.ok(Math.abs(await fraction() - .5) < .005);
+  await page.locator("#back").click();
+  assert.equal(await fraction(), 0);
+});
+
+test("Mixed chapters open overflow artwork on demand without disturbing the paragraph", async (t) => {
+  const pixels = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const entries = testEntries({ extra: '<p>' + ('<img src="' + pixels + '" alt=""/>').repeat(511) +
+    '</p><p id="overflow-figure"><img src="../Art/overflow.png" alt="Deferred diagram"/></p>' });
+  entries["OPS/Art/overflow.png"] = illustration(68, 90);
+  const sample = await Epub.open(await fixtureBytes(entries), "Overflow");
+  t.after(() => sample.dispose());
+  const { page, text, state } = await browserReader(t, { book: sample, scanFailures: new Set([0]) });
+  const button = text.locator("#overflow-figure button");
+  assert.equal(await button.innerText(), "View illustration · Deferred diagram");
+  assert.equal(state.messages.some(({ type }) => type === "image"), false);
+  await button.click();
+  await button.filter({ hasText: /Retry/ }).waitFor();
+  const position = await text.locator("body").evaluate(() => scrollY);
+  await button.click();
+  await page.locator("#illustration-dialog").waitFor();
+  assert.equal(await page.locator("#illustration-dialog img").evaluate(async (img) => {
+    await img.decode();
+    return img.naturalWidth;
+  }), 68);
+  await page.keyboard.press("Escape");
+  assert.equal(await text.locator("body").evaluate(() => scrollY), position);
   assert.deepEqual(state.errors, []);
 });

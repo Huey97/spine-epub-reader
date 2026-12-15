@@ -152,6 +152,8 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     let generation = 0;
     let loadingChapter = false;
     let warmingChapter = false;
+    let readingImage = false;
+    let pendingImage: (Extract<FromReader, { type: "image" }> & { generation: number }) | undefined;
     let requestedChapter: (SectionLocation & { id: number; generation: number }) | undefined;
     let searchController: AbortController | undefined;
     let latestFootnote = -1;
@@ -160,6 +162,23 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
       if (!disposed && requestGeneration === generation) void webview.postMessage(message).then(undefined, () => {});
     };
     const bookmarkListener = document.bookmarksChanged.event((bookmarks) => post({ type: "bookmarks", bookmarks }));
+
+    // A jump or Webview reload may arrive during a read. Keep only the newest
+    // pending request and never allow parallel inflations for this panel.
+    const pumpImages = async (book: Epub) => {
+      if (readingImage) return;
+      readingImage = true;
+      try {
+        while (pendingImage && !disposed) {
+          const next = pendingImage;
+          pendingImage = undefined;
+          const asset = await book.image(next.path, next.index, next.occurrence).catch(() => undefined);
+          post({ type: "image", id: next.id, asset }, next.generation);
+        }
+      } finally {
+        readingImage = false;
+      }
+    };
 
     const pumpChapters = async (book: Epub) => {
       if (loadingChapter) return;
@@ -189,6 +208,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
       // The panel can outlive its script, whose request IDs restart on each ready message.
       if (message.type === "ready") {
         generation++;
+        pendingImage = undefined;
         requestedChapter = undefined;
         latestFootnote = -1;
         searchController?.abort();
@@ -210,6 +230,12 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
         }
         if (!(book instanceof Epub)) return;
         switch (message.type) {
+          case "image":
+            if (!Number.isSafeInteger(message.id) || !Number.isSafeInteger(message.index) || message.index < 0 ||
+                typeof message.path !== "string" || !book.has(message.path, message.occurrence)) return;
+            pendingImage = { ...message, generation: requestGeneration };
+            await pumpImages(book);
+            break;
           case "chapter":
             if (typeof message.path !== "string" || !book.has(message.path, message.occurrence) || !Number.isSafeInteger(message.id)) return;
             requestedChapter = { path: message.path, occurrence: message.occurrence, id: message.id, generation: requestGeneration };
@@ -291,6 +317,11 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             break;
           case "workspaceSearch":
             if (panel.active) await vscode.commands.executeCommand("workbench.view.search");
+            break;
+          case "quickOpen":
+          case "commandPalette":
+            if (panel.active) await vscode.commands.executeCommand(
+              message.type === "quickOpen" ? "workbench.action.quickOpen" : "workbench.action.showCommands");
             break;
           case "search": {
             if (typeof message.query !== "string" || message.query.length > 120 || !Number.isSafeInteger(message.id)) return;

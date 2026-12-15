@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { compileFunction } from "node:vm";
 import { marked } from "marked";
-import { paths, repeatedSpineEntries, writeFixture } from "./fixtures.mjs";
+import { scanEntries, paths, repeatedSpineEntries, writeFixture } from "./fixtures.mjs";
 
 const bundle = new URL("../dist/extension.cjs", import.meta.url);
 const source = await readFile(bundle, "utf8");
@@ -71,6 +71,10 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
     };
   };
   const english = contents(await readme(files.get("en")));
+  const { version } = JSON.parse(await readme("package.json"));
+  const spineRows = english.benchmarkRows.filter((row) => row.includes("**Spine "));
+  assert.equal(spineRows.length, 1);
+  assert.ok(spineRows[0].includes("**Spine " + version + "**"));
   for (const [locale, file] of files) {
     const markdown = await readme(file);
     assert.deepEqual(contents(markdown), english, file);
@@ -266,4 +270,37 @@ test("Saved locations and copied bookmarks distinguish visits to a repeated spin
   assert.deepEqual(messages.at(-1).bookmarks.map(({ position }) => position), [repeat, first]);
   await receive({ type: "copyBookmarks" });
   assert.match(clipboard[0], /## 事务日志\n\n- First visit \(20%\)\n\n## 事务日志 \(2\)\n\n- Second visit \(20%\)/);
+});
+
+test("The scan reader rejects foreign paths, serializes reads and drops stale Webview replies", async (t) => {
+  const { receive, messages, book } = await readerHost(t, [], scanEntries(6));
+  const request = (index, path = paths.first) => receive({ type: "image", path, index, id: index + 1 });
+  await receive({ type: "ready" });
+  await request(0, "OPS/Art/scan-6.png");
+  await request(-1);
+  await request(0.25);
+  assert.ok(!messages.some(({ type }) => type === "image"));
+  const read = book.image.bind(book);
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const indexes = [];
+  book.image = async (path, index) => {
+    indexes.push(index);
+    started.resolve();
+    await release.promise;
+    return read(path, index);
+  };
+  const pending = request(1);
+  await started.promise;
+  await receive({ type: "ready" });
+  await request(2);
+  await request(5);
+  assert.deepEqual(indexes, [1]);
+  release.resolve();
+  await pending;
+  assert.deepEqual(indexes, [1, 5]);
+  const replies = messages.filter(({ type }) => type === "image");
+  assert.deepEqual(replies.map(({ id }) => id), [6]);
+  assert.equal(replies[0].asset.mime, "image/png");
+  assert.equal(replies[0].asset.bytes.constructor, Uint8Array);
 });

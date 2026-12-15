@@ -13,6 +13,20 @@ function attr(value: string): string {
   return value.replace(/[&"<>]/g, (character) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[character]!);
 }
 
+const icons = {
+  contents: "M3 4h18v16H3z M9 4v16",
+  search: "M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0 M15.2 15.2 21 21",
+  bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z",
+  focus: "M9 4H4v5 M15 4h5v5 M4 15v5h5 M20 15v5h-5",
+  exit: "M4 9h5V4 M15 4v5h5 M4 15h5v5 M15 20v-5h5",
+  back: "m9 5-6 6 6 6 M3 11h12a5 5 0 0 1 0 10",
+  up: "m6 15 6-6 6 6",
+};
+
+function icon(name: keyof typeof icons): string {
+  return `<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
+}
+
 export function viewHtml({ source, css, js, language }: ViewOptions): string {
   const nonce = randomBytes(18).toString("base64");
   const t = (key: Label) => attr(translate(key, language));
@@ -33,13 +47,13 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
   <header class="toolbar">
     <div class="toolbar-nav" aria-label="${t("contents")}">
       <button id="contents-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("contents")}" title="${t("contents")}" disabled>
-        <span class="contents-icon" aria-hidden="true"></span><span class="tool-label">${t("contents")}</span>
+        ${icon("contents")}<span class="tool-label">${t("contents")}</span>
       </button>
       <button id="search-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("searchBook")}" title="${t("searchBook")}" disabled>
-        <span class="search-icon" aria-hidden="true"></span><span class="tool-label">${t("search")}</span>
+        ${icon("search")}<span class="tool-label">${t("search")}</span>
       </button>
       <button id="bookmarks-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("bookmarks")}" title="${t("bookmarks")}" disabled>
-        <span class="bookmark-icon" aria-hidden="true"></span><span class="tool-label">${t("bookmarks")}</span>
+        ${icon("bookmark")}<span class="tool-label">${t("bookmarks")}</span>
       </button>
     </div>
     <div class="book-meta">
@@ -50,8 +64,10 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       <button id="appearance-button" type="button" aria-controls="appearance" aria-expanded="false" aria-label="${t("appearance")}" title="${t("appearance")}" disabled>
         <span class="type-icon" aria-hidden="true">Aa</span><span class="tool-label">${t("appearance")}</span>
       </button>
+      <button id="focus-button" type="button" aria-label="${t("focusReading")}" title="${t("focusReading")}" disabled>${icon("focus")}</button>
     </div>
   </header>
+  <button id="leave-focus" type="button" aria-label="${t("exitFocus")}" title="${t("exitFocus")}" hidden>${icon("exit")}</button>
   <section id="appearance" class="appearance" aria-label="${t("appearance")}" hidden>
     <label>${t("theme")}
       <select id="theme">
@@ -128,8 +144,10 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       <span class="previous-arrow" aria-hidden="true">‹</span><span class="chapter-label">${t("previous")}</span>
     </button>
     <div class="reading-status">
-      <button id="back" type="button" aria-label="${t("back")}" title="${t("back")}" hidden>↶</button>
-      <span id="progress"></span>
+      <button id="back" type="button" aria-label="${t("back")}" title="${t("back")}" hidden>${icon("back")}</button>
+      <button id="jump-button" type="button" aria-haspopup="dialog" title="${t("goTo")}" disabled>
+        <span id="progress"></span>${icon("up")}
+      </button>
       <span id="notice" hidden></span>
     </div>
     <button id="next" type="button" aria-label="${t("next")}" title="${t("next")}" disabled>
@@ -137,6 +155,22 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
     </button>
     <progress id="progress-bar" max="100" value="0" hidden aria-hidden="true"></progress>
   </footer>
+  <dialog id="jump-dialog" aria-labelledby="jump-heading">
+    <form id="jump-form">
+      <h2 id="jump-heading">${t("goTo")}</h2>
+      <label><span id="jump-label"></span>
+        <input type="number" id="jump-number" min="1" required autofocus>
+        <span id="jump-total"></span>
+      </label>
+      <label id="jump-percent-label">${t("chapterPercent")}
+        <input type="number" id="jump-percent" min="0" max="100" required>%
+      </label>
+      <div>
+        <button id="jump-cancel" type="button">${t("cancel")}</button>
+        <button type="submit">${t("goToPage")}</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="footnote-dialog" class="footnote-dialog" aria-labelledby="footnote-title">
     <header><h2 id="footnote-title">${t("footnote")}</h2><button id="footnote-close" type="button" autofocus>${t("close")}</button></header>
     <p id="footnote-status" role="status"></p>

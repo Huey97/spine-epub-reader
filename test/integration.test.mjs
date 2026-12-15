@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
-import { largeEntries, testEntries, writeFixture } from "./fixtures.mjs";
+import { illustration, scanEntries, largeEntries, testEntries, writeFixture } from "./fixtures.mjs";
 
 const run = promisify(execFile);
 const desktop = process.env.VSCODE_EXECUTABLE;
@@ -328,6 +328,15 @@ test("VS Code desktop keeps workspace search available from the EPUB text and to
     const chapter = reader.frameLocator("#chapter");
     const chapterLink = chapter.getByRole("link", { name: "术语脚注" });
     const workspaceInput = page.locator(".search-view textarea:focus");
+    for (const [key, prefix] of [["Control+p", ""], ["Control+Shift+p", ">"]]) {
+      await chapterLink.focus();
+      await page.keyboard.press(key);
+      const input = page.locator(".quick-input-widget input:focus");
+      await input.waitFor();
+      assert.equal(await input.inputValue(), prefix);
+      await page.keyboard.press("Escape");
+      await input.waitFor({ state: "hidden" });
+    }
     await chapterLink.focus();
     await page.keyboard.press("Control+Shift+f");
     await workspaceInput.waitFor();
@@ -714,3 +723,62 @@ for (const reader of [
     },
   );
 }
+
+test("Installed VSIX reads a single 541-page scan chapter in a bounded window",
+  { skip: !desktop, timeout: 120_000 }, async (t) => {
+    const isolate = await profile(t);
+    const name = "Scanned pages.epub";
+    const file = join(isolate.workspace, name);
+    const stress = process.env.SPINE_SCAN_STRESS === "1";
+    await writeFixture(file, scanEntries(541, stress ? illustration(370, 496, 0) : undefined), { stored: stress });
+    const { page } = await launch(isolate);
+    const started = await fileInQuickOpen(page, name);
+    const reader = await readerFrame(page);
+    const text = reader.frameLocator("#chapter");
+    await text.locator("#page-1 img[src]").evaluate((img) => img.decode());
+    const firstMs = Math.round(performance.now() - started);
+    await reader.locator("#jump-button").click();
+    await reader.locator("#jump-number").fill("541");
+    await reader.locator("#jump-number").press("Enter");
+    const last = text.locator("#page-541 img[src]");
+    await last.evaluate((img) => img.decode());
+    assert.equal(await last.evaluate((img) => img.naturalWidth), 60);
+    await reader.locator("#focus-button").click();
+    await reader.locator("#leave-focus").waitFor();
+    await page.keyboard.press("Escape");
+    await reader.locator("#jump-button").waitFor();
+    await reader.locator("#previous").click();
+    await reader.locator("#progress").filter({ hasText: "Scan 540 / 541" }).waitFor();
+    await reader.locator("#back").click();
+    await reader.locator("#progress").filter({ hasText: "Scan 1 / 541" }).waitFor();
+    assert.ok(await text.locator("img[src]").count() <= 5);
+    if (stress) {
+      const results = { decoded: 0, peak: 0 };
+      for (let start = 0; start < 541; start += 20) {
+        const chunk = await reader.evaluate(async (start) => {
+          const body = document.getElementById("chapter").contentDocument.body;
+          let decoded = 0, peak = 0;
+          for (const button of Array.from(body.querySelectorAll("[data-spine-scan]")).slice(start, start + 20)) {
+            button.scrollIntoView({ block: "start" });
+            const img = button.querySelector("img");
+            const began = performance.now();
+            do {
+              await new Promise((done) => setTimeout(done, 20));
+              if (performance.now() - began > 4000) throw new Error("Slow scan " + button.dataset.spineScan);
+            } while (!img.hasAttribute("src"));
+            await img.decode();
+            decoded++;
+            peak = Math.max(peak, body.querySelectorAll("img[src]").length);
+          }
+          return { decoded, peak };
+        }, start);
+        results.decoded += chunk.decoded;
+        results.peak = Math.max(results.peak, chunk.peak);
+        if (results.decoded % 100 === 0) console.log("Scans decoded", results.decoded);
+      }
+      assert.equal(results.decoded, 541);
+      assert.ok(results.peak <= 5);
+      t.diagnostic(JSON.stringify({ bytes: (await stat(file)).size, firstMs, ...results }));
+    }
+  },
+);

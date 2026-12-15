@@ -3,6 +3,7 @@ import { BookError, chapterWeight, sectionKey, type BookInfo, type Chapter, type
 import { Archive, decodeText, MiB } from "./archive";
 import { chapterHits, maxChapterText, normalizeText, renderChapter, searchExpression, searchPassages, type SearchPassage } from "./chapter";
 import { readPackage, type Publication } from "./package";
+import { readImage } from "./assets";
 
 export { BookError } from "../model";
 export { externalReference, resolveReference } from "./paths";
@@ -84,6 +85,10 @@ export class Epub {
     }).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, task);
     return task;
+  }
+
+  async image(path: string, index: number, occurrence?: number) {
+    return readImage(this.archive, await this.chapter(path, occurrence), index);
   }
 
   async search(input: string, signal?: AbortSignal, onHits?: (batch: SearchHit[]) => void):

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Epub, externalReference, maxBufferedFileSize, resolveReference } from "../dist/test/epub/index.mjs";
-import { fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
+import { scanEntries, fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
 
 async function open(t, options) {
   const epub = await Epub.open(await fixtureBytes(testEntries(options)), "fixture");
@@ -537,4 +537,49 @@ test("Path references handle escaped Unicode and root boundaries", () => {
   assert.equal(externalReference("https://example.org/reference"), "https://example.org/reference");
   assert.equal(externalReference("https://user@example.org"), undefined);
   assert.equal(externalReference("file:///tmp/demo.xhtml"), undefined);
+});
+
+test("An image-only chapter indexes 541 scans without spending its inline asset budget", async (t) => {
+  const entries = scanEntries();
+  const book = await Epub.open(await fixtureBytes(entries), "Scans");
+  t.after(() => book.dispose());
+  const chapter = await book.chapter(paths.first);
+  assert.equal(chapter.scanCount, 541);
+  assert.equal(chapter.assets.length, 0);
+  assert.equal(chapter.omittedImages, 0);
+  assert.doesNotMatch(chapter.markup, /scan-1.png|data-book-|\ssrc=/);
+  assert.match(chapter.markup, /id="page-541"/);
+  for (const index of [0, 42, 43, 511, 512, 540]) {
+    const asset = await book.image(paths.first, index);
+    assert.equal(asset.mime, "image/png");
+    assert.deepEqual(Buffer.from(asset.bytes), entries["OPS/Art/scan-" + (index + 1) + ".png"]);
+  }
+  for (const index of [-1, 541, 1.2, "1"]) assert.equal(await book.image(paths.first, index), undefined);
+  assert.equal(await book.image(paths.second, 0), undefined);
+  await assert.rejects(book.image("OPS/book.opf", 0), { code: "chapter" });
+});
+
+test("Mixed text, remote artwork, and images with no stable layout stay in the regular renderer", async (t) => {
+  for (const [from, to] of [['id="start">', 'id="start">Caption'], ['../Art/scan-2.png', 'https://example.invalid/a.png'],
+    ['height="3040"', 'height="auto"'], ['src="../Art/scan-1.png"', 'srcset="../Art/scan-1.png 2x"']]) {
+    const entries = scanEntries(3);
+    entries[paths.first] = entries[paths.first].replace(from, to);
+    const book = await Epub.open(await fixtureBytes(entries), "Images");
+    t.after(() => book.dispose());
+    const chapter = await book.chapter(paths.first);
+    assert.equal(chapter.scanCount, undefined);
+    assert.ok(chapter.assets.length >= 2);
+    assert.doesNotMatch(chapter.markup, /https:\/\/example.invalid/);
+  }
+});
+
+test("A failed page read keeps the remaining scans available and the per-image limit intact", async (t) => {
+  const entries = scanEntries(3);
+  entries["OPS/Art/scan-1.png"] = Buffer.alloc(12 * 1024 * 1024 + 1);
+  delete entries["OPS/Art/scan-2.png"];
+  const book = await Epub.open(await fixtureBytes(entries), "Bad scan");
+  t.after(() => book.dispose());
+  await assert.rejects(book.image(paths.first, 0), { code: "archiveLimit" });
+  await assert.rejects(book.image(paths.first, 1), { code: "invalidBook" });
+  assert.ok((await book.image(paths.first, 2)).bytes.length);
 });

@@ -16,7 +16,7 @@ interface ViewState {
   sidebar: Sidebar;
   search?: { query: string; submitted: boolean };
 }
-type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1 };
+type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1; lastScan?: boolean };
 const vscode = acquireVsCodeApi();
 const saved = vscode.getState();
 const language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
@@ -41,6 +41,12 @@ const copyBookmarks = byId<HTMLButtonElement>("copy-bookmarks");
 const bookmarkStatus = byId("bookmarks-status");
 const bookmarkList = byId("bookmarks-list");
 const appearanceButton = byId<HTMLButtonElement>("appearance-button");
+const focusButton = byId<HTMLButtonElement>("focus-button");
+const leaveFocus = byId<HTMLButtonElement>("leave-focus");
+const jumpButton = byId<HTMLButtonElement>("jump-button");
+const jumpDialog = byId<HTMLDialogElement>("jump-dialog");
+const jumpNumber = byId<HTMLInputElement>("jump-number");
+const jumpPercent = byId<HTMLInputElement>("jump-percent");
 const appearance = byId("appearance");
 const searchInput = byId<HTMLInputElement>("search-input");
 if (typeof saved?.search?.query === "string") searchInput.value = saved.search.query.slice(0, searchInput.maxLength);
@@ -145,7 +151,19 @@ function updateProgress(): void {
   if (!display) return;
   const ordinal = mainOrdinals.get(sectionKey(display));
   const percent = ordinal === undefined ? undefined : 100 * (ordinal + surface.progress()) / mainOrdinals.size;
-  byId("progress").textContent = status(display) + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
+  const scans = surface.scans;
+  const index = scans && !frame.hidden ? surface.scanIndex() : undefined;
+  if (scans && index !== undefined && scans.index !== index) {
+    scans.update(index);
+    updateNavigation();
+  }
+  const label = scans ? scans.label(scans.index) + " / " + scans.buttons.length :
+    status(display) + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
+  const current = byId("progress");
+  if (current.textContent !== label) {
+    current.textContent = label;
+    jumpButton.setAttribute("aria-label", t("goTo") + " · " + label);
+  }
   progress.hidden = percent === undefined;
   progress.value = percent ?? 0;
 }
@@ -355,9 +373,12 @@ function wheel(direction: -1 | 1, atEdge: boolean): boolean {
 }
 
 function updateNavigation(): void {
-  prev.disabled = !adjacent(-1);
-  next.disabled = !adjacent(1);
+  const scans = !requested && !frame.hidden ? surface.scans : undefined;
+  prev.disabled = !adjacent(-1) && !(scans && scans.index > 0);
+  next.disabled = !adjacent(1) && !(scans && scans.index < scans.buttons.length - 1);
   back.hidden = backStack.length === 0;
+  jumpButton.disabled = !display || !!requested || frame.hidden;
+  focusButton.disabled = jumpButton.disabled;
   addBookmark.disabled = !display || !!requested || frame.hidden || bookmarks.length >= maxBookmarks;
 }
 
@@ -400,6 +421,9 @@ function showChapter(chapter: Chapter, destination: Destination): void {
   display = destination;
   requested = undefined;
   const shown = surface.show(chapter, prefs, book.language, destination);
+  if (destination.lastScan && surface.scans) {
+    surface.jump({ position: surface.scanPosition(surface.scans.buttons.length - 1) });
+  }
   previousScrollPosition = surface.scrollPosition;
   lastWheelTurn = destination.wheelDirection === undefined ? undefined :
     { direction: destination.wheelDirection, time: performance.now() };
@@ -407,7 +431,7 @@ function showChapter(chapter: Chapter, destination: Destination): void {
   requestAnimationFrame(() => {
     if (display === destination) prefetchNeighbor(1);
   });
-  updateLayoutControls(Boolean(chapter.viewport));
+  updateLayoutControls(Boolean(chapter.viewport || chapter.scanCount));
   stage.setAttribute("aria-busy", "false");
   if (!shown) matchStatus.textContent = t("matchUnavailable");
   message.hidden = true;
@@ -451,23 +475,79 @@ function navigateFromSidebar(destination: Destination, keepSidebar = false): voi
 }
 
 function navigate(direction: number): boolean {
+  if (!requested && !frame.hidden && surface.scans) {
+    const index = surface.scanIndex() + direction;
+    if (surface.scans.buttons[index]) {
+      jumpToScan(index);
+      return true;
+    }
+  }
   const destination = adjacent(direction);
   if (!destination) return false;
   const focus = document.activeElement === frame;
-  loadChapter({ path: destination.path, occurrence: destination.occurrence, focus });
+  loadChapter({ path: destination.path, occurrence: destination.occurrence, focus, lastScan: direction < 0 });
   return true;
 }
+
+function jumpToScan(index: number): void {
+  const position = surface.scanPosition(index);
+  loadChapter({ path: position.path, occurrence: display?.occurrence, position, focus: document.activeElement === frame });
+}
+
+function setFocusReading(active: boolean): void {
+  setAppearance(false);
+  document.body.toggleAttribute("data-focus", active);
+  leaveFocus.hidden = !active;
+  if (active) frame.focus({ preventScroll: true });
+  else focusButton.focus({ preventScroll: true });
+}
+
+focusButton.addEventListener("click", () => setFocusReading(true));
+leaveFocus.addEventListener("click", () => setFocusReading(false));
+jumpButton.addEventListener("click", () => {
+  if (!display || requested || frame.hidden) return;
+  const scans = surface.scans;
+  const ordinal = mainOrdinals.get(sectionKey(display));
+  byId("jump-label").textContent = t(scans ? "scanNumber" : "chapterNumber");
+  jumpNumber.max = String(scans?.buttons.length ?? mainOrdinals.size);
+  jumpNumber.value = String((scans?.index ?? ordinal ?? 0) + 1);
+  byId("jump-total").textContent = "/ " + jumpNumber.max;
+  byId("jump-percent-label").hidden = jumpPercent.disabled = !!scans;
+  jumpPercent.value = String(ordinal === undefined ? 0 : Math.floor(surface.progress() * 100));
+  jumpDialog.showModal();
+  jumpNumber.select();
+});
+jumpNumber.addEventListener("input", () => { jumpPercent.value = "0"; });
+byId("jump-cancel").addEventListener("click", () => jumpDialog.close());
+byId("jump-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const index = jumpNumber.valueAsNumber - 1;
+  jumpDialog.close();
+  if (narrow.matches) setSidebar("closed");
+  rememberPosition();
+  if (surface.scans) {
+    jumpToScan(index);
+    frame.focus({ preventScroll: true });
+  } else {
+    const { path, occurrence } = book.sections.filter((section) => section.linear)[index]!;
+    const position = { path, occurrence, fraction: jumpPercent.valueAsNumber / 100, offset: 0 };
+    loadChapter({ path, occurrence, position, focus: true });
+  }
+});
 
 function findKey(event: KeyboardEvent): boolean {
   return event.ctrlKey !== event.metaKey && !event.altKey && event.key.toLowerCase() === "f";
 }
 
-function workspaceSearch(event: KeyboardEvent): void {
-  if (!event.shiftKey || !findKey(event) || event.currentTarget === document || !event.isTrusted ||
-    event.defaultPrevented || event.isComposing) return;
+function workbenchKey(event: KeyboardEvent): void {
+  if (event.currentTarget === document || !event.isTrusted || event.altKey || event.ctrlKey === event.metaKey) return;
+  const key = event.key.toLowerCase();
+  const type = key === "f" && event.shiftKey ? "workspaceSearch" :
+    key === "p" ? (event.shiftKey ? "commandPalette" : "quickOpen") : undefined;
+  if (!type) return;
   // VS Code forwards keyboard events from the webview, and events in its nested frames stay there.
   event.preventDefault();
-  if (!event.repeat) vscode.postMessage({ type: "workspaceSearch" });
+  if (!event.repeat) vscode.postMessage({ type });
 }
 
 function pageKeyDirection(event: KeyboardEvent): -1 | 1 | undefined {
@@ -478,8 +558,8 @@ function pageKeyDirection(event: KeyboardEvent): -1 | 1 | undefined {
 }
 
 function key(event: KeyboardEvent): void {
-  if (!book || illustrations.open || event.defaultPrevented || event.isComposing) return;
-  workspaceSearch(event);
+  if (!book || illustrations.open || jumpDialog.open || event.defaultPrevented || event.isComposing) return;
+  workbenchKey(event);
   if (!event.shiftKey && findKey(event)) {
     event.preventDefault();
     event.stopPropagation();
@@ -491,6 +571,7 @@ function key(event: KeyboardEvent): void {
       clearSearchIfChanged();
     }
     footnotes.close(false);
+    if (!leaveFocus.hidden) setFocusReading(false);
     setSidebar("search");
     searchInput.focus();
     searchInput.select();
@@ -498,7 +579,9 @@ function key(event: KeyboardEvent): void {
   }
   if (footnotes.open) return;
   if (event.key === "Escape") {
-    if (!appearance.hidden) {
+    if (!leaveFocus.hidden) {
+      setFocusReading(false);
+    } else if (!appearance.hidden) {
       setAppearance(false);
       appearanceButton.focus();
     } else closeSidebar();
@@ -508,7 +591,8 @@ function key(event: KeyboardEvent): void {
   const target = event.target as Element;
   const direction = pageKeyDirection(event);
   if (direction !== undefined) {
-    if (target.closest?.("a[href], button, summary")) return;
+    if (target.closest?.("a[href], button:not([data-spine-scan]), summary") ||
+        event.key === " " && target.closest?.("[data-spine-scan]")) return;
     if ((!event.repeat && surface.canTurnAtEdge(target, direction) && turnAtEdge(direction)) ||
         surface.scrollVerticalText(target, direction)) event.preventDefault();
     return;
@@ -743,6 +827,9 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       showChapter(data.chapter, requested);
       break;
     }
+    case "image":
+      void surface.receiveImage(data.id, data.asset);
+      break;
     case "prefetchedChapter": {
       const key = sectionKey(data);
       if (!requested && data.id === requestId && data.path === data.chapter.path && warmedNeighbors.has(key)) {
@@ -775,7 +862,12 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         const canRetry = data.code === "chapter" && requested !== undefined;
         if (requested) display = requested;
         requested = undefined;
+        if (!leaveFocus.hidden) setFocusReading(false);
+        surface.clear();
         frame.hidden = true;
+        byId("progress").textContent = "";
+        progress.hidden = true;
+        notice.hidden = true;
         messageText.textContent = detail;
         message.hidden = false;
         retryChapter.hidden = !canRetry;
@@ -798,8 +890,12 @@ void Surface.create(frame, language, {
   scroll,
   wheel,
   key,
+  image: (id, index) => {
+    if (display) vscode.postMessage({ type: "image", id, index, path: display.path, occurrence: display.occurrence });
+  },
   inspect: (image, opener) => {
-    if (!requested) illustrations.show(image, opener);
+    if (requested || illustrations.open || jumpDialog.open || footnotes.open) image.release?.();
+    else illustrations.show(image, opener);
   },
   dismiss: () => {
     setAppearance(false);
