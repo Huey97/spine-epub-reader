@@ -17,6 +17,7 @@ const icons = {
   contents: "M3 4h18v16H3z M9 4v16",
   search: "M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0 M15.2 15.2 21 21",
   bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z",
+  copy: "M9 8h10a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z M15 5V4a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1",
   focus: "M9 4H4v5 M15 4h5v5 M4 15v5h5 M20 15v5h-5",
   exit: "M4 9h5V4 M15 4v5h5 M4 15h5v5 M15 20v-5h5",
   back: "m9 5-6 6 6 6 M3 11h12a5 5 0 0 1 0 10",
@@ -136,6 +137,12 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
         <button id="retry-chapter" type="button" hidden>${t("retryChapter")}</button>
       </div>
       <iframe id="chapter" title="${t("readingArea")}" sandbox="allow-same-origin" hidden></iframe>
+      <div id="text-actions" hidden>
+        <button type="button" id="copy-block" aria-label="${t("copyBlock")}" title="${t("copyBlock")}">${icon("copy")}</button>
+        <button type="button" id="save-excerpt">${icon("bookmark")}${t("saveExcerpt")}</button>
+        <button type="button" id="copy-markdown">${icon("copy")}${t("copyMarkdown")}</button>
+        <span id="text-status" role="status"></span>
+      </div>
       <p id="match-status" role="status" aria-atomic="true"></p>
     </main>
   </div>

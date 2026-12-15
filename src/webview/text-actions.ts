@@ -1,0 +1,174 @@
+import { maxBlockCopy, validExcerpt, type FromReader } from "../model";
+import type { Label } from "./strings";
+import type { Surface } from "./surface";
+
+/** A single reader-owned palette, outside publisher markup, search text and tab order. */
+export class TextActions {
+  private readonly tray = document.getElementById("text-actions")!;
+  private readonly save = document.getElementById("save-excerpt")!;
+  private readonly markdown = document.getElementById("copy-markdown")!;
+  private readonly copy = document.getElementById("copy-block")!;
+  private readonly status = document.getElementById("text-status")!;
+  private readonly doc: Document;
+  private block?: HTMLElement;
+  private range?: Range;
+  private request = 0;
+  private timer?: number;
+  private selecting?: number;
+  private paint = 0;
+
+  constructor(private readonly frame: HTMLIFrameElement, private readonly surface: Surface,
+    private readonly t: (label: Label) => string, private readonly send: (message: FromReader) => void) {
+    const doc = this.doc = frame.contentDocument!;
+    document.addEventListener("pointerdown", event => {
+      if (!this.tray.contains(event.target as Node)) this.close();
+    });
+    this.tray.addEventListener("mousedown", event => event.preventDefault());
+    this.tray.addEventListener("pointerenter", () => {
+      if (!this.status.textContent) clearTimeout(this.timer);
+    });
+    this.tray.addEventListener("pointerleave", () => this.leave());
+    this.tray.addEventListener("focusout", () => this.leave());
+    this.tray.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      this.frame.focus({ preventScroll: true });
+      this.close();
+    });
+    this.copy.addEventListener("click", event => { if (event.isTrusted) this.copyBlock(); });
+    this.markdown.addEventListener("click", event => { if (event.isTrusted) this.act("copyExcerpt"); });
+    this.save.addEventListener("click", event => { if (event.isTrusted) this.act("saveBookmark"); });
+
+    doc.addEventListener("selectionchange", () => {
+      if (this.block && !surface.hasSelection()) return;
+      this.close();
+      if (this.enabled() && surface.hasSelection()) {
+        this.selecting = window.setTimeout(() => {
+          const selection = doc.getSelection();
+          if (!selection?.rangeCount || selection.isCollapsed) return;
+          this.range = selection.getRangeAt(0).cloneRange();
+          this.show();
+        }, 90);
+      }
+    });
+    const enter = (event: Event) => {
+      if (this.range || !this.enabled() || surface.hasSelection()) return;
+      const block = (event.target as Element).closest<HTMLElement>("pre");
+      if (!block || block.tabIndex !== 0) return;
+      if (!this.status.textContent) clearTimeout(this.timer);
+      if (block === this.block) return;
+      this.close();
+      this.block = block;
+      this.show();
+    };
+    doc.addEventListener("pointerover", enter);
+    doc.addEventListener("focusin", enter);
+    doc.addEventListener("pointerout", () => this.leave());
+    doc.addEventListener("focusout", () => this.leave());
+    const reposition = () => {
+      if (this.tray.hidden || this.paint) return;
+      this.paint = requestAnimationFrame(() => {
+        this.paint = 0;
+        this.place();
+      });
+    };
+    doc.addEventListener("scroll", reposition, { capture: true, passive: true });
+    frame.contentWindow!.addEventListener("resize", reposition);
+    doc.addEventListener("keydown", event => {
+      if (event.isComposing || event.altKey || event.shiftKey) return;
+      // The transient confirmation can disappear while a pre still has keyboard focus.
+      if (event.isTrusted && event.ctrlKey !== event.metaKey && event.key.toLowerCase() === "c" &&
+          (event.target as Element).localName === "pre" && !surface.hasSelection()) {
+        enter(event);
+        if (this.block === event.target) {
+          event.preventDefault();
+          this.copyBlock();
+        }
+        return;
+      }
+      if (this.tray.hidden) return;
+      if (event.key === "Escape" && this.range) {
+        this.close();
+        event.preventDefault();
+      } else if (event.key === "Tab" && this.range && !event.ctrlKey && !event.metaKey && !this.save.hidden) {
+        event.preventDefault();
+        this.save.focus({ preventScroll: true });
+      }
+    }, true);
+  }
+
+  private enabled(): boolean {
+    return !this.frame.hidden && !this.surface.scans && !this.doc.documentElement.hasAttribute("data-spine-fixed");
+  }
+
+  private leave(): void {
+    if (!this.block || this.status.textContent) return;
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      if (!this.tray.matches(":focus-within, :hover") && !this.block?.matches(":hover, :focus-visible")) this.close();
+    }, 180);
+  }
+
+  close(): void {
+    this.request++;
+    clearTimeout(this.timer);
+    clearTimeout(this.selecting);
+    this.block = undefined;
+    this.range = undefined;
+    this.tray.hidden = true;
+    this.status.textContent = "";
+  }
+
+  private show(): void {
+    this.tray.hidden = false;
+    this.copy.hidden = !this.block;
+    this.save.hidden = this.markdown.hidden = !this.range;
+    this.place();
+  }
+
+  private place(): void {
+    const rect = (this.range ?? this.block)?.getBoundingClientRect();
+    if (!rect) return;
+    const scale = this.surface.textScale;
+    const width = Math.min(this.frame.clientWidth, this.doc.documentElement.clientWidth);
+    const height = this.frame.clientHeight;
+    const top = rect.top * scale, bottom = rect.bottom * scale;
+    if (!rect.width || bottom <= 0 || top >= height || rect.right * scale <= 0 || rect.left * scale >= width) {
+      this.close();
+      return;
+    }
+    const w = this.tray.offsetWidth, h = this.tray.offsetHeight;
+    const right = rect.right * scale;
+    const x = this.block ? right + (width - right >= w + 8 ? 4 : -w - 6) : (rect.left + rect.right) * scale / 2 - w / 2;
+    const y = this.block ? Math.max(4, top + 6) : top > h + 12 ? top - h - 4 : bottom + 6;
+    this.tray.style.left = Math.max(4, Math.min(width - w - 4, x)) + "px";
+    this.tray.style.top = Math.max(4, Math.min(height - h - 4, y)) + "px";
+  }
+
+  private copyBlock(): void {
+    if (!this.block?.isConnected || !this.enabled()) return;
+    const text = this.block.innerText;
+    if (!text.trim()) return this.close();
+    if (text.length > maxBlockCopy) return this.finish(this.request, "blockLimit");
+    this.send({ type: "copyBlock", text, id: ++this.request });
+  }
+
+  private act(type: "saveBookmark" | "copyExcerpt"): void {
+    if (!this.range || !this.enabled()) return;
+    const selection = this.doc.getSelection();
+    if (!selection || selection.isCollapsed) return this.close();
+    const label = selection.toString();
+    if (!validExcerpt(label)) return this.finish(this.request, "excerptLimit");
+    const passage = this.surface.selectedPassage(this.range, label);
+    if (passage) this.send({ type, ...passage, id: ++this.request });
+  }
+
+  finish(id: number, result: Label): void {
+    if (this.request !== id || this.tray.hidden) return;
+    clearTimeout(this.timer);
+    this.copy.hidden = this.markdown.hidden = this.save.hidden = true;
+    this.status.textContent = this.t(result);
+    this.place();
+    this.timer = window.setTimeout(() => this.close(), 1700);
+  }
+}

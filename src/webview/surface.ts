@@ -1,4 +1,5 @@
-import { defaults, proseGradientProperty, type Chapter, type ImageAsset, type Position, type Preferences, type Target } from "../model";
+import { defaults, proseGradientProperty, type Bookmark, type Chapter, type Excerpt, type ImageAsset, type Position, type Preferences, type Target } from "../model";
+import { anchorSelection, resolveExcerpt } from "./excerpt";
 import type { Illustration } from "./illustrations";
 import { nextImageRequest, ScanPages, scanStyles } from "./scans";
 import { findSearchRanges } from "./search-highlight";
@@ -11,6 +12,7 @@ const monospace = '"Cascadia Code", "SFMono-Regular", Consolas, "DejaVu Sans Mon
 const htmlNamespace = "http://www.w3.org/1999/xhtml";
 const adjustedOpacity = "data-spine-adjusted-opacity";
 const searchHighlight = "spine-search-match";
+const excerptHighlight = "spine-excerpt";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
 const rasterMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp)$/;
 const artwork = 'svg, svg *, math, math *, [role="img"], [role="img"] *';
@@ -160,14 +162,18 @@ html, body { margin: 0; }
 :where(blockquote) { border-inline-start: 2px solid var(--spine-rule); margin-inline: 0; padding-inline-start: 1em; }
 :where(hr) { border: 0; border-block-start: 1px solid var(--spine-rule); }
 :where(a[href]) { color: var(--spine-link); text-underline-offset: .16em; }
-:where(a[href]:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
+:where(a[href]:focus-visible, pre:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
 :root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
   line-height: var(--spine-leading) !important;
 }
 [data-spine-highlight] { outline: 2px solid var(--spine-link); outline-offset: 4px; }
 ::highlight(${searchHighlight}) { background-color: #f6d66f; color: #241c04; }
+::highlight(${excerptHighlight}) {
+  background-color: color-mix(in srgb, var(--spine-link) 24%, var(--spine-paper));
+  color: var(--spine-ink);
+}
 @media (forced-colors: active) {
-  ::highlight(${searchHighlight}) { background-color: Highlight; color: HighlightText; }
+  ::highlight(${searchHighlight}), ::highlight(${excerptHighlight}) { background-color: Highlight; color: HighlightText; }
 }
 [data-spine-note][hidden] { display: none !important; }
 .spine-image-placeholder {
@@ -230,6 +236,7 @@ interface Callbacks {
 export interface Destination {
   fragment?: string;
   position?: Position;
+  excerpt?: { range: NonNullable<Excerpt["range"]>; label: string };
   hit?: { block: number; text: string };
 }
 
@@ -404,6 +411,12 @@ export class Surface {
     if (!chapter.viewport) {
       spaceMixedText(template.content, chapter.markup);
       wrapTableIdentifiers(template.content);
+      if (this.inspect) for (const block of template.content.querySelectorAll("pre")) {
+        if (!block.closest("a[href]") && block.textContent?.trim()) {
+          block.tabIndex = 0;
+          block.setAttribute("aria-keyshortcuts", "Control+C Meta+C");
+        }
+      }
     }
     for (const element of template.content.querySelectorAll("[src], [srcset], image[href]")) {
       for (const name of ["src", "srcset", "href"]) {
@@ -744,7 +757,8 @@ export class Surface {
   clearSearchHighlight(): void {
     this.searchAnchor = undefined;
     const cleared = this.win.CSS.highlights?.delete(searchHighlight);
-    if (cleared || this.highlightFallback) this.layoutVersion++;
+    const excerptCleared = this.win.CSS.highlights?.delete(excerptHighlight);
+    if (cleared || excerptCleared || this.highlightFallback) this.layoutVersion++;
     this.highlightFallback?.removeAttribute("data-spine-highlight");
     this.highlightFallback = undefined;
   }
@@ -783,7 +797,19 @@ export class Surface {
         target.scrollIntoView({ block: "start" });
         if (target.getClientRects().length) this.jumpAnchor = { fragment: destination.fragment, position: this.scrollPosition };
       } else this.scrollAlongFlow(0, true);
-    } else if (destination.position) this.restore(destination.position);
+    } else if (destination.position) {
+      const saved = destination.position;
+      const first = saved.block === undefined ? undefined : this.blocks.get(saved.block);
+      if (destination.excerpt && first) {
+        this.reveal(first);
+        const range = resolveExcerpt(this.blocks, first, destination.excerpt.range, destination.excerpt.label);
+        if (range && this.win.CSS.highlights && this.centerMatch(range)) {
+          this.win.CSS.highlights.set(excerptHighlight, new this.win.Highlight(range));
+          return true;
+        }
+      }
+      this.restore(saved);
+    }
     else this.scrollAlongFlow(0, true);
     return true;
   }
@@ -862,6 +888,24 @@ export class Surface {
       }
     }
     if (changed) this.refreshMarkers();
+  }
+
+  get textScale(): number { return this.rectScale; }
+
+  selectedPassage(range: Range, label: string): Required<Omit<Bookmark, "id">> | undefined {
+    const position = this.capture();
+    if (!position) return;
+    const { first, excerpt } = anchorSelection(range);
+    const rect = this.matchRect(range);
+    if (first && rect) {
+      const bounds = first.getBoundingClientRect();
+      const start = this.blockStart(rect);
+      const size = this.blockSize(bounds);
+      position.block = Number(first.dataset.spineBlock);
+      position.offset = size ? Math.max(0, Math.min(1, (start - this.blockStart(bounds)) / size)) : 0;
+      position.fraction = this.maxScroll ? Math.max(0, Math.min(1, (this.scrollPosition + start - 12) / this.maxScroll)) : 0;
+    }
+    return { position, label, excerpt };
   }
 
   bookmarkLabel(saved: Position): string {

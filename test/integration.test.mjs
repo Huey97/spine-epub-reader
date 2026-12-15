@@ -104,7 +104,7 @@ async function launch(isolate, extraArgs = [], locale = "en") {
       }
     }, "VS Code's workbench did not open\n" + log);
     page.setDefaultTimeout(10_000);
-    return { page, stop };
+    return { page, stop, waitForExit: () => waitFor(() => stopped, "VS Code did not exit") };
   } catch (error) {
     await stop().catch(() => {});
     throw error;
@@ -119,6 +119,24 @@ function readerFrame(page, title, timeout) {
       if (await heading.count().catch(() => 0) && (!title || await heading.textContent().catch(() => undefined) === title)) return frame;
     }
   }, "The Spine webview was not found", timeout);
+}
+
+async function reopenFixture(page, file) {
+  // Wait for extension contributions before choosing an editor in a restored window.
+  await page.keyboard.press("Control+Shift+p");
+  const picker = page.locator(".quick-input-widget");
+  await picker.locator("input").fill(">Spine EPUB Reader: Open EPUB");
+  await picker.getByText("Open EPUB", { exact: false }).first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".explorer-folders-view").getByText(file, { exact: true }).first().click();
+  try {
+    return await readerFrame(page, "数据库读本", 2500);
+  } catch {
+    // VS Code can retain a previous editor choice across sessions.
+    await command(page, "Reopen Editor With");
+    await picker.getByText("Spine EPUB Reader", { exact: false }).first().click();
+    return readerFrame(page, "数据库读本");
+  }
 }
 
 async function fileInQuickOpen(page, file) {
@@ -470,22 +488,7 @@ test("VS Code desktop opens the installed custom editor, renders, persists, and 
     await session.stop();
 
     const restarted = await launch(isolate);
-    await restarted.page.keyboard.press("Control+Shift+p");
-    const startupPicker = restarted.page.locator(".quick-input-widget");
-    await startupPicker.locator("input").fill(">Spine EPUB Reader: Open EPUB");
-    await startupPicker.getByText("Open EPUB", { exact: false }).first().waitFor();
-    await restarted.page.keyboard.press("Escape");
-    const explorerFile = restarted.page.locator(".explorer-folders-view").getByText(first, { exact: true }).first();
-    await explorerFile.click();
-    let reopenedReader;
-    try {
-      reopenedReader = await readerFrame(restarted.page, "数据库读本", 2500);
-    } catch {
-      // VS Code can retain a previous editor choice across sessions.
-      await command(restarted.page, "Reopen Editor With");
-      await restarted.page.locator(".quick-input-widget").getByText("Spine EPUB Reader", { exact: false }).first().click();
-      reopenedReader = await readerFrame(restarted.page, "数据库读本");
-    }
+    const reopenedReader = await reopenFixture(restarted.page, first);
     const reopened = reopenedReader.frameLocator("#chapter");
     const restartAnchor = await reopened.locator("#para-29").evaluate((node) => node.getBoundingClientRect().top);
     assert.ok(Math.abs(restartAnchor - scrollAnchor) < 70, JSON.stringify({ scrollAnchor, restartAnchor }));
@@ -780,5 +783,54 @@ test("Installed VSIX reads a single 541-page scan chapter in a bounded window",
       assert.ok(results.peak <= 5);
       t.diagnostic(JSON.stringify({ bytes: (await stat(file)).size, firstMs, ...results }));
     }
+  },
+);
+
+test("Installed reader copies a whole example and reopens an excerpt at the selected text",
+  { skip: !desktop, timeout: 75_000 }, async (t) => {
+    const isolate = await profile(t);
+    const filename = "Examples.epub";
+    const sample = "SELECT '章节', 42;";
+    await writeFixture(join(isolate.workspace, filename), testEntries({
+      extra: '<pre id="example"><code><span>SELECT</span> \'章节\', 42;</code></pre>',
+    }));
+    const session = await launch(isolate);
+    await fileInQuickOpen(session.page, filename);
+    const reader = await readerFrame(session.page);
+    const text = reader.frameLocator("#chapter");
+    await text.locator("#example").hover();
+    await reader.getByRole("button", { name: "Copy entire block" }).click();
+    await reader.getByText("Copied", { exact: true }).waitFor();
+    await reader.locator("#search-button").click();
+    const input = reader.locator("#search-input");
+    await input.press("Control+v");
+    await waitFor(async () => await input.inputValue() === sample, "Clipboard lost part of the example");
+    await text.locator("#para-23").evaluate(p => {
+      p.scrollIntoView({ block: "center" });
+      const node = p.lastChild;
+      getSelection().setBaseAndExtent(node, 1, node, 5);
+    });
+    await reader.getByRole("button", { name: "Save excerpt" }).click();
+    await reader.getByText("Saved to bookmarks", { exact: true }).waitFor();
+    await reader.locator("#next").click();
+    await text.locator("#examples").waitFor();
+    await reader.locator("#bookmarks-button").click();
+    assert.equal(await reader.locator("#bookmarks-list .excerpt").innerText(), "事务日志");
+    // Let VS Code flush its state database on a normal exit before starting the same profile.
+    await command(session.page, "Close Editor");
+    await Promise.all([session.page.waitForEvent("close"), session.page.keyboard.press("Control+q")]);
+    await session.waitForExit();
+    const { page } = await launch(isolate);
+    const reopened = await reopenFixture(page, filename);
+    const toggle = reopened.locator("#bookmarks-button");
+    if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+    const excerpt = reopened.locator("#bookmarks-list .excerpt");
+    assert.equal(await excerpt.innerText(), "事务日志");
+    await excerpt.click();
+    const selected = reopened.frameLocator("#chapter").locator("#para-23");
+    assert.equal(await selected.evaluate(p => {
+      const range = CSS.highlights.get("spine-excerpt")?.values().next().value;
+      return p.contains(range?.startContainer) && range.toString() === "事务日志";
+    }), true);
   },
 );

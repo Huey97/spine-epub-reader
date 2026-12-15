@@ -1,6 +1,7 @@
 import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type Chapter, type FromReader, type Position, type SearchHit, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
 import { Footnotes } from "./footnotes";
 import { Illustrations } from "./illustrations";
+import { TextActions } from "./text-actions";
 import { Surface, type Destination as SurfaceDestination } from "./surface";
 import { translate, type Label, type Language } from "./strings";
 
@@ -68,6 +69,7 @@ const publisher = byId<HTMLInputElement>("publisher");
 const narrow = matchMedia("(max-width: 750px)");
 
 let surface: Surface;
+let textActions: TextActions;
 let book: BookInfo;
 let prefs = defaults;
 let sidebarMode: Sidebar = saved?.sidebar === "contents" || saved?.sidebar === "search" || saved?.sidebar === "bookmarks" || saved?.sidebar === "closed"
@@ -77,6 +79,7 @@ let display: Destination | undefined;
 let requested: Destination | undefined;
 let requestId = 0;
 let searchId = 0;
+let browsingSearch: number | undefined;
 let activeSearch = "";
 let restoreSearch = saved?.search?.submitted === true && Boolean(searchInput.value.trim());
 let searching = false;
@@ -385,6 +388,12 @@ function updateNavigation(): void {
 function loadChapter(destination: Destination, replace = false): void {
   const key = sectionKey(destination);
   if (!indices.has(key)) return;
+  textActions.close();
+  frame.contentDocument?.getSelection()?.removeAllRanges();
+  if (!destination.hit) {
+    browsingSearch = undefined;
+    searchResults.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+  }
   matchStatus.textContent = "";
   illustrations.close(false);
   footnotes.close(false);
@@ -468,7 +477,9 @@ function followLink(link: Target | string): void {
 }
 
 function navigateFromSidebar(destination: Destination, keepSidebar = false): void {
-  rememberPosition();
+  // Visiting more results of the same query is a single trip away from the book.
+  if (!destination.hit || browsingSearch !== searchId) rememberPosition();
+  if (destination.hit) browsingSearch = searchId;
   const dismiss = narrow.matches && !keepSidebar;
   if (dismiss) setSidebar("closed");
   loadChapter({ ...destination, focus: dismiss });
@@ -570,6 +581,7 @@ function key(event: KeyboardEvent): void {
       searchInput.value = query;
       clearSearchIfChanged();
     }
+    textActions.close();
     footnotes.close(false);
     if (!leaveFocus.hidden) setFocusReading(false);
     setSidebar("search");
@@ -653,10 +665,20 @@ function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "
     const chapter = document.createElement("small");
     chapter.textContent = status(bookmark.position);
     jump.type = remove.type = "button";
-    jump.append(chapter, document.createTextNode(bookmark.label));
+    jump.append(chapter);
+    if (bookmark.excerpt) {
+      chapter.append(" · " + t(bookmark.excerpt.kind === "code" ? "codeBlock" : "excerpt"));
+      const body = document.createElement("span");
+      body.className = "excerpt " + bookmark.excerpt.kind;
+      body.dir = "auto";
+      body.textContent = body.title = bookmark.label;
+      jump.append(body);
+    } else jump.append(bookmark.label);
     jump.addEventListener("click", () => {
       const { path, occurrence } = bookmark.position;
-      navigateFromSidebar({ path, occurrence, position: bookmark.position });
+      const range = bookmark.excerpt?.range;
+      navigateFromSidebar({ path, occurrence, position: bookmark.position,
+        excerpt: range ? { range, label: bookmark.label } : undefined });
     });
     remove.textContent = "×";
     remove.title = t("removeBookmark");
@@ -811,6 +833,11 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         document.querySelector(".next-arrow")!.textContent = "‹";
       }
       showBookmarks(data.bookmarks ?? []);
+      if (data.bookmarkReadFailed) {
+        byId("bookmarks-empty").hidden = true;
+        bookmarkStatus.hidden = false;
+        bookmarkStatus.textContent = t("bookmarkReadFailed");
+      }
       prefs = preferences(data.preferences);
       renderControls();
       let resume = lastPosition;
@@ -848,6 +875,12 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       break;
     case "bookmarks":
       showBookmarks(data.bookmarks, data.status);
+      if (data.id !== undefined) textActions.finish(data.id,
+        data.status === "saved" ? "excerptSaved" : data.status === "existing" ? "bookmarkExisting" :
+        data.status === "full" ? "bookmarkLimit" : "bookmarkFailed");
+      break;
+    case "textCopied":
+      textActions.finish(data.id, data.success ? "copied" : "copyFailed");
       break;
     case "bookmarksCopied":
       bookmarkStatus.hidden = false;
@@ -907,6 +940,11 @@ void Surface.create(frame, language, {
   },
 }).then((created) => {
   surface = created;
+  textActions = new TextActions(frame, surface, t, (message) => {
+    if (!display || requested || frame.hidden) return;
+    if ("position" in message && display.occurrence !== undefined) message.position.occurrence = display.occurrence;
+    vscode.postMessage(message);
+  });
   const resize = new ResizeObserver(() => {
     if (book && !frame.hidden) preserveLayout(() => surface.resize());
   });

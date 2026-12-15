@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { Epub, externalReference, maxBufferedFileSize } from "./epub";
-import { BookError, chapterWeight, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
+import { BookError, chapterWeight, excerpt, maxBlockCopy, maxBookmarks, position, preferences, sectionKey, validExcerpt, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
 import { viewHtml } from "./webview/html";
 
 const viewType = "spine-epub.reader";
@@ -28,7 +28,7 @@ function samePassage(first: Position, second: Position): boolean {
   return Math.abs(offset) < 0.005;
 }
 
-function bookmarkMarkdown(book: BookInfo, entries: Bookmark[]): string {
+function bookmarkMarkdown(book: BookInfo, entries: Omit<Bookmark, "id">[]): string {
   const literal = (text: string) => text.replace(/\s+/gu, " ").trim()
     .replace(/[\\`*_\[\]<>#&~]/g, "\\$&")
     .replace(/^([+-]|\d{1,9}[.)])(?=\s)/, (marker) => marker.slice(0, -1) + "\\" + marker.slice(-1));
@@ -44,7 +44,7 @@ function bookmarkMarkdown(book: BookInfo, entries: Bookmark[]): string {
     }
   };
   collectLabels(book.toc);
-  const grouped = new Map<string, Bookmark[]>();
+  const grouped = new Map<string, Omit<Bookmark, "id">[]>();
   for (const entry of entries) {
     const key = sectionKey(entry.position);
     const group = grouped.get(key) ?? [];
@@ -60,9 +60,24 @@ function bookmarkMarkdown(book: BookInfo, entries: Bookmark[]): string {
     const label = labels.get(key)?.label || labels.get(sectionKey({ path }))?.label || path.split("/").at(-1) || path;
     output.push("", "## " + literal(label) + (occurrence === undefined ? "" : " (" + occurrence + ")"), "");
     group.sort((first, second) => first.position.fraction - second.position.fraction);
-    for (const { position: saved, label: excerpt } of group) {
+    for (const { position: saved, label, excerpt } of group) {
       const percent = Math.round(saved.fraction * 100) + "%";
-      output.push("- " + (excerpt ? literal(excerpt) + " (" + percent + ")" : percent));
+      if (!excerpt) {
+        output.push("- " + (label ? literal(label) + " (" + percent + ")" : percent));
+        continue;
+      }
+      if (output.at(-1)) output.push("");
+      output.push("*" + percent + "*", "");
+      if (excerpt.kind === "code") {
+        // No line from the book can close the fence and introduce active Markdown.
+        let width = 3;
+        for (const match of label.matchAll(/`+/g)) width = Math.max(width, match[0].length + 1);
+        const fence = "`".repeat(width);
+        output.push(fence, label, fence);
+      } else {
+        output.push(...label.split("\n").map(line => "> " + literal(line).replace(/^[=|:-]/, "\\$&")));
+      }
+      output.push("");
     }
   }
   return output.join("\n") + "\n";
@@ -87,9 +102,32 @@ class ReaderDocument implements vscode.CustomDocument {
   readonly load: Promise<Epub | ErrorCode>;
   readonly bookmarksChanged = new vscode.EventEmitter<Bookmark[]>();
 
-  constructor(readonly uri: vscode.Uri) {
+  readonly bookmarkFile: vscode.Uri;
+  bookmarks: Bookmark[] = [];
+  bookmarkReadFailed = false;
+
+  constructor(readonly uri: vscode.Uri, private readonly context: vscode.ExtensionContext) {
     this.key = createHash("sha256").update(uri.toString()).digest("hex");
-    this.load = openBook(uri).catch((error: unknown) => error instanceof BookError ? error.code : "readFile");
+    this.bookmarkFile = vscode.Uri.joinPath(context.globalStorageUri, this.key + ".json");
+    this.load = Promise.all([
+      openBook(uri).catch((error: unknown) => error instanceof BookError ? error.code : "readFile" as const),
+      this.loadBookmarks().catch(() => { this.bookmarkReadFailed = true; }),
+    ]).then(([book]) => book);
+  }
+
+  async loadBookmarks(): Promise<void> {
+    try {
+      const bytes = await vscode.workspace.fs.readFile(this.bookmarkFile);
+      const saved: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      if (!Array.isArray(saved)) throw new Error("Invalid bookmarks");
+      this.bookmarks = saved;
+    } catch (error) {
+      if ((error as vscode.FileSystemError).code !== "FileNotFound") throw error;
+      // Migrate 0.5.x lazily on the first edit. An empty file list takes precedence
+      // over old state so deleting the last bookmark stays effective after restart.
+      this.bookmarks = this.context.globalState.get<Record<string, Bookmark[]>>(bookmarksKey, {})?.[this.key] ?? [];
+    }
+    this.bookmarkReadFailed = false;
   }
 
   dispose(): void {
@@ -100,48 +138,66 @@ class ReaderDocument implements vscode.CustomDocument {
 
 class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocument> {
   private readonly history: Map<string, Position>;
-  private bookmarks: Map<string, Bookmark[]>;
-  private bookmarkWrites: Promise<unknown> = Promise.resolve();
+  private stateWrites: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly context: vscode.ExtensionContext) {
     const entries = context.globalState.get<Record<string, Position>>(historyKey, {});
     this.history = new Map(Object.entries(entries).slice(-maxSavedBooks));
-    this.bookmarks = new Map(Object.entries(context.globalState.get<Record<string, Bookmark[]>>(bookmarksKey, {})));
   }
 
   private readBookmarks(document: ReaderDocument, book: Epub): Bookmark[] {
-    const entries = this.bookmarks.get(document.key);
+    const entries = document.bookmarks;
     if (!Array.isArray(entries)) return [];
     const bookmarks: Bookmark[] = [];
     for (const entry of entries) {
       const saved = position(entry?.position);
       if (!saved || !book.has(saved.path) || typeof entry.id !== "string" || typeof entry.label !== "string") continue;
       if (!book.has(saved.path, saved.occurrence)) delete saved.occurrence;
-      bookmarks.push({ id: entry.id, label: entry.label.slice(0, 160), position: saved });
+      const quote = excerpt(entry.excerpt);
+      if (quote && !validExcerpt(entry.label)) continue;
+      bookmarks.push({ id: entry.id, position: saved, label: quote ? entry.label : entry.label.slice(0, 160),
+        ...(quote ? { excerpt: quote } : {}) });
       if (bookmarks.length >= maxBookmarks) break;
     }
     return bookmarks;
   }
 
-  private updateBookmarks(document: ReaderDocument, book: Epub,
-    update: (entries: Bookmark[]) => { entries: Bookmark[]; status: "saved" | "removed" | "existing" }): Promise<"saved" | "removed" | "existing"> {
-    const task = this.bookmarkWrites.then(async () => {
-      const { entries, status } = update(this.readBookmarks(document, book));
-      if (status === "existing") return status;
-      const next = new Map(this.bookmarks);
-      next.delete(document.key);
-      if (entries.length) next.set(document.key, entries);
-      await this.context.globalState.update(bookmarksKey, Object.fromEntries(next));
-      this.bookmarks = next;
-      document.bookmarksChanged.fire(entries);
-      return status;
-    });
-    this.bookmarkWrites = task.catch(() => {});
+  // Serialize edits across panels. VS Code also persists position and appearance as one snapshot.
+  private writeState<T>(write: () => PromiseLike<T>): Promise<T> {
+    const task = this.stateWrites.then(write);
+    this.stateWrites = task.catch(() => {});
     return task;
   }
 
+  private updateBookmarks(document: ReaderDocument, book: Epub,
+    update: (entries: Bookmark[]) => { entries: Bookmark[]; status: "saved" | "removed" | "existing" | "full" }): Promise<"saved" | "removed" | "existing" | "full"> {
+    return this.writeState(async () => {
+      // Read again in case another editor instance changed this book. A failed read
+      // must never turn an unreadable library into a new, empty list.
+      await document.loadBookmarks();
+      const { entries, status } = update(this.readBookmarks(document, book));
+      if (status === "existing" || status === "full") return status;
+      // Keep extracts out of the frequently updated progress snapshot. Only confirm
+      // a save after the complete replacement exists in extension storage.
+      const fs = vscode.workspace.fs;
+      const dir = this.context.globalStorageUri;
+      await fs.createDirectory(dir);
+      const temporary = vscode.Uri.joinPath(dir, document.key + "." + randomUUID() + ".tmp");
+      try {
+        await fs.writeFile(temporary, new TextEncoder().encode(JSON.stringify(entries)));
+        await fs.rename(temporary, document.bookmarkFile, { overwrite: true });
+      } catch (error) {
+        await fs.delete(temporary).then(undefined, () => {});
+        throw error;
+      }
+      document.bookmarks = entries;
+      document.bookmarksChanged.fire(entries);
+      return status;
+    });
+  }
+
   openCustomDocument(uri: vscode.Uri): ReaderDocument {
-    return new ReaderDocument(uri);
+    return new ReaderDocument(uri, this.context);
   }
 
   resolveCustomEditor(document: ReaderDocument, panel: vscode.WebviewPanel): void {
@@ -224,7 +280,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             type: "book", book: book.info,
             position: position(this.history.get(document.key)),
             preferences: preferences(globalState.get(appearanceKey)),
-            bookmarks: this.readBookmarks(document, book),
+            bookmarks: this.readBookmarks(document, book), bookmarkReadFailed: document.bookmarkReadFailed,
           });
           return;
         }
@@ -266,25 +322,54 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             if (latestFootnote === message.id) reply({ type: "footnote", chapter, id: message.id });
             break;
           }
+          case "copyBlock":
+          case "copyExcerpt": {
+            if (!Number.isSafeInteger(message.id)) return;
+            let text: string | undefined;
+            if (message.type === "copyBlock") {
+              if (typeof message.text === "string" && message.text.length <= maxBlockCopy && message.text.trim()) text = message.text;
+            } else {
+              const saved = position(message.position);
+              const quote = excerpt(message.excerpt);
+              if (saved && book.has(saved.path, saved.occurrence) && quote && typeof message.label === "string" && validExcerpt(message.label)) {
+                text = bookmarkMarkdown(book.info, [{ position: saved, label: message.label, excerpt: quote }]);
+              }
+            }
+            const success = !!text && panel.active && await vscode.env.clipboard.writeText(text).then(() => true, () => false);
+            reply({ type: "textCopied", id: message.id, success });
+            break;
+          }
           case "saveBookmark":
           case "removeBookmark": {
             if (message.type === "removeBookmark" && (typeof message.id !== "string" || message.id.length > 80)) return;
             const saved = message.type === "saveBookmark" ? position(message.position) : undefined;
             if (message.type === "saveBookmark" && (!saved || !book.has(saved.path, saved.occurrence) || typeof message.label !== "string")) return;
+            const quote = message.type === "saveBookmark" ? excerpt(message.excerpt) : undefined;
+            const request = message.type === "saveBookmark" && Number.isSafeInteger(message.id) ? { id: message.id } : {};
+            if (message.type === "saveBookmark" && message.excerpt !== undefined && (!quote || !validExcerpt(message.label))) {
+              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status: "failed", ...request });
+              return;
+            }
             try {
               const status = await this.updateBookmarks(document, book, (entries) => {
                 if (message.type === "removeBookmark") {
                   return { entries: entries.filter((entry) => entry.id !== message.id), status: "removed" };
                 }
-                if (entries.length >= maxBookmarks || entries.some((entry) => samePassage(entry.position, saved!))) {
-                  return { entries, status: "existing" };
-                }
-                const mark = { id: randomUUID(), position: saved!, label: message.label.trim().slice(0, 160) };
+                const duplicate = entries.some(entry => {
+                  if (!quote) return !entry.excerpt && samePassage(entry.position, saved!);
+                  return entry.excerpt?.kind === quote.kind && entry.label === message.label &&
+                    sectionKey(entry.position) === sectionKey(saved!) && entry.position.block === saved!.block &&
+                    entry.excerpt.range?.start === quote.range?.start;
+                });
+                if (duplicate) return { entries, status: "existing" };
+                if (entries.length >= maxBookmarks) return { entries, status: "full" };
+                const mark = { id: randomUUID(), position: saved!, label: quote ? message.label : message.label.trim().slice(0, 160),
+                  ...(quote ? { excerpt: quote } : {}) };
                 return { entries: [mark, ...entries], status: "saved" };
               });
-              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status });
+              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status, ...request });
             } catch {
-              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status: "failed" });
+              reply({ type: "bookmarks", bookmarks: this.readBookmarks(document, book), status: "failed", ...request });
             }
             break;
           }
@@ -301,11 +386,11 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             this.history.delete(document.key);
             this.history.set(document.key, saved);
             if (this.history.size > maxSavedBooks) this.history.delete(this.history.keys().next().value!);
-            await globalState.update(historyKey, Object.fromEntries(this.history));
+            await this.writeState(() => globalState.update(historyKey, Object.fromEntries(this.history)));
             break;
           }
           case "preferences":
-            await globalState.update(appearanceKey, preferences(message.value));
+            await this.writeState(() => globalState.update(appearanceKey, preferences(message.value)));
             break;
           case "external": {
             const url = typeof message.url === "string" && externalReference(message.url);

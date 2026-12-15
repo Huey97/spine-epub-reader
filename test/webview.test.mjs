@@ -116,11 +116,15 @@ async function browserReader(t, options = {}) {
       const asset = !options.scanFailures?.delete(message.index) &&
         await currentBook.image(message.path, message.index, message.occurrence);
       response = { type: "image", id: message.id, asset: asset && { mime: asset.mime, bytes: [...asset.bytes] } };
+    } else if (message.type === "copyBlock" || message.type === "copyExcerpt") {
+      if (options.holdCopy) await options.holdCopy;
+      response = { type: "textCopied", success: !options.failCopy, id: message.id };
     } else if (message.type === "saveBookmark") {
       const existing = state.bookmarks.some((entry) => entry.position.path === message.position.path &&
-        entry.position.block === message.position.block && entry.position.occurrence === message.position.occurrence);
-      if (!existing) state.bookmarks.unshift({ id: crypto.randomUUID(), position: message.position, label: message.label });
-      response = { type: "bookmarks", bookmarks: state.bookmarks, status: existing ? "existing" : "saved" };
+        entry.position.block === message.position.block && entry.position.occurrence === message.position.occurrence &&
+        (!message.excerpt ? !entry.excerpt : entry.label === message.label && entry.excerpt?.range?.start === message.excerpt.range?.start));
+      if (!existing) state.bookmarks.unshift({ id: crypto.randomUUID(), position: message.position, label: message.label, ...(message.excerpt ? { excerpt: message.excerpt } : {}) });
+      response = { type: "bookmarks", bookmarks: state.bookmarks, id: message.id, status: existing ? "existing" : "saved" };
     } else if (message.type === "removeBookmark") {
       state.bookmarks = state.bookmarks.filter((entry) => entry.id !== message.id);
       response = { type: "bookmarks", bookmarks: state.bookmarks, status: "removed" };
@@ -1149,7 +1153,7 @@ test("A rebuilt reader tab restores its search and keeps drafts unsubmitted", as
 });
 
 test("Enter and Shift+Enter step through the same search without starting another scan", async (t) => {
-  const { page, state } = await browserReader(t);
+  const { page, state, text } = await browserReader(t);
   await page.locator("#search-button").click();
   const input = page.locator("#search-input");
   const buttons = page.locator("#search-results button");
@@ -1164,8 +1168,14 @@ test("Enter and Shift+Enter step through the same search without starting anothe
   assert.equal(await buttons.nth(0).getAttribute("aria-current"), "true");
   await input.press("Shift+Enter");
   assert.equal(await buttons.last().getAttribute("aria-current"), "true");
+  for (let index = 0; index < 35; index++) await input.press("Enter");
+  assert.equal(await buttons.nth(34).getAttribute("aria-current"), "true");
   assert.equal(await input.evaluate((node) => document.activeElement === node), true);
   assert.equal(state.messages.filter((message) => message.type === "search").length, 1);
+  await page.locator("#back").click();
+  assert.equal(await text.locator("body").evaluate(() => window.scrollY), 0);
+  assert.equal(await page.locator("#back").isVisible(), false);
+  assert.equal(await page.locator("#search-results [aria-current]").count(), 0);
 });
 
 test("A narrow split keeps keyboard search stepping available until the sidebar closes", async (t) => {
@@ -2198,5 +2208,149 @@ test("Mixed chapters open overflow artwork on demand without disturbing the para
   }), 68);
   await page.keyboard.press("Escape");
   assert.equal(await text.locator("body").evaluate(() => scrollY), position);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Save an excerpt in a split, reload and locate the selected occurrence across inline markup", async (t) => {
+  const entries = testEntries({ extra: '<p id="repeat">same words and <b>same</b> <i>words</i> in context.</p>' });
+  const sample = await Epub.open(await fixtureBytes(entries), "repeated phrase");
+  t.after(() => sample.dispose());
+  const { page, text, state } = await browserReader(t, { book: sample, viewport: { width: 392, height: 515 } });
+  await text.locator("#repeat").evaluate(p => {
+    p.scrollIntoView({ block: "center" });
+    getSelection().setBaseAndExtent(p.querySelector("i").firstChild, 5, p.querySelector("b").firstChild, 0);
+  });
+  const save = page.getByRole("button", { name: "Save excerpt" });
+  await save.waitFor();
+  const box = await page.locator("#text-actions").boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 392 && box.y > 0 && box.y + box.height < 515);
+  await save.click();
+  await page.getByText("Saved to bookmarks", { exact: true }).waitFor();
+  assert.equal(state.bookmarks[0].label, "same words");
+  assert.equal(state.bookmarks[0].excerpt.range.start, 15);
+  await page.reload();
+  await text.locator("#start").waitFor();
+  await page.locator("#bookmarks-button").click();
+  await page.locator("#bookmarks-list .excerpt").click();
+  assert.equal(await text.locator("#repeat").evaluate(p => {
+    const range = CSS.highlights.get("spine-excerpt").values().next().value;
+    return range.toString() === "same words" && range.startContainer === p.querySelector("b").firstChild;
+  }), true);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Cross-paragraph selections retain line breaks, support Tab and copy Markdown without saving", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  await text.locator("#para-7").evaluate(p => {
+    p.scrollIntoView({ block: "center" });
+    window.focus();
+    getSelection().setBaseAndExtent(p.lastChild, 2, document.querySelector("#para-8").lastChild, 5);
+  });
+  await page.locator("#save-excerpt").waitFor();
+  await page.keyboard.press("Tab");
+  await page.locator("#save-excerpt:focus").waitFor();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.getByText("Copied", { exact: true }).waitFor();
+  const copy = state.messages.find(m => m.type === "copyExcerpt");
+  assert.ok(copy.excerpt.range.endBlock > copy.position.block);
+  assert.match(copy.label, /\n/);
+  assert.equal(state.bookmarks.length, 0);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Copying a pre preserves indentation, blank lines, br, mixed scripts and horizontal scroll", async (t) => {
+  const entries = testEntries({ extra: '<pre id="sample">  <span>SELECT</span> 中文Linux,\tمرحبا<br/>\n' +
+    ' '.repeat(100) + '日本語  </pre>' });
+  const sample = await Epub.open(await fixtureBytes(entries), "mixed code");
+  t.after(() => sample.dispose());
+  const { page, text, state } = await browserReader(t, { book: sample, viewport: { width: 468, height: 520 } });
+  const pre = text.locator("#sample");
+  await pre.evaluate(node => { node.scrollIntoView({ block: "center" }); node.scrollLeft = 120; });
+  await pre.hover();
+  const copy = page.getByRole("button", { name: "Copy entire block" });
+  await copy.waitFor();
+  await copy.click();
+  await page.getByText("Copied", { exact: true }).waitFor();
+  const message = state.messages.find(m => m.type === "copyBlock");
+  assert.equal(message.text, '  SELECT 中文Linux,\tمرحبا\n\n' + ' '.repeat(100) + '日本語  ');
+  assert.equal(await pre.evaluate(node => node.scrollLeft), 120);
+  assert.equal(await text.locator("body").getByText("Copied", { exact: true }).count(), 0);
+  assert.deepEqual(state.errors, []);
+});
+
+test("A delayed block copy cannot replace the next chapter or a newer selection", async (t) => {
+  const copy = Promise.withResolvers();
+  const { page, text, state } = await browserReader(t, { holdCopy: copy.promise });
+  await text.locator("#wide-code").hover();
+  await page.locator("#copy-block").click();
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await text.locator("#examples").evaluate(p => getSelection().selectAllChildren(p));
+  await page.locator("#save-excerpt").waitFor();
+  copy.resolve();
+  await page.waitForTimeout(50);
+  assert.equal(await page.locator("#save-excerpt").isVisible(), true);
+  assert.equal(state.messages.filter(m => m.type === "copyBlock").length, 1);
+  assert.deepEqual(state.errors, []);
+});
+
+test("An overlong selection is never silently truncated or copied", async (t) => {
+  const { page, text, state } = await browserReader(t, { chinese: true });
+  await text.locator("body").evaluate(body => getSelection().selectAllChildren(body));
+  await page.locator("#save-excerpt").click();
+  await page.getByText("请选取不超过 2,000 个字符。", { exact: true }).waitFor();
+  assert.equal(state.messages.some(m => ["saveBookmark", "copyBlock", "copyExcerpt"].includes(m.type)), false);
+});
+
+test("Keyboard copy respects selected code and keeps feedback readable in all reader themes", async (t) => {
+  const { page, text, state } = await browserReader(t, { failCopy: true });
+  const code = text.locator("#wide-code");
+  for (const theme of ["light", "dark", "sepia", "auto"]) {
+    if (theme === "auto") await page.locator("body").evaluate(body => body.classList.add("vscode-high-contrast"));
+    await page.locator("#appearance-button").click();
+    await page.locator("#theme").selectOption(theme);
+    await page.locator("#appearance-button").click();
+    await code.evaluate(node => { node.scrollIntoView({ block: "center" }); node.focus(); });
+    await page.locator("#copy-block").waitFor();
+    await page.keyboard.press("Control+c");
+    await page.getByText("Couldn’t copy. Try again.", { exact: true }).waitFor();
+    assert.ok(await page.locator("#text-actions").evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left > 0 && rect.right < innerWidth && rect.top > 0 && rect.bottom < innerHeight &&
+        getComputedStyle(el).color !== getComputedStyle(el).backgroundColor;
+    }));
+  }
+  assert.equal(state.messages.filter(m => m.type === "copyBlock").length, 4);
+  await code.evaluate(el => getSelection().setBaseAndExtent(el.firstChild.firstChild, 0, el.firstChild.firstChild, 6));
+  await page.locator("#save-excerpt").waitFor();
+  await page.keyboard.press("Control+c");
+  assert.equal(state.messages.filter(m => m.type === "copyBlock").length, 4);
+  await page.locator("#save-excerpt").click();
+  await page.getByText("Saved to bookmarks", { exact: true }).waitFor();
+  assert.equal(state.bookmarks[0].excerpt.kind, "code");
+  assert.equal(state.bookmarks[0].label, "CREATE");
+  assert.deepEqual(state.errors, []);
+});
+
+test("Changed text restores the saved paragraph without highlighting a different sentence", async (t) => {
+  const { page, text, state } = await browserReader(t);
+  const p = text.locator("#para-15");
+  await p.evaluate(p => {
+    p.scrollIntoView({ block: "center" });
+    getSelection().setBaseAndExtent(p.lastChild, 1, p.lastChild, 5);
+  });
+  await page.locator("#save-excerpt").click();
+  await page.getByText("Saved to bookmarks", { exact: true }).waitFor();
+  await p.evaluate(p => {
+    p.lastChild.textContent = " Updated paragraph.";
+    window.scrollTo(0, 0);
+  });
+  await page.locator("#bookmarks-button").click();
+  await page.locator(".excerpt").click();
+  assert.ok(await p.evaluate(p => {
+    const rect = p.getBoundingClientRect();
+    return rect.top >= 0 && rect.top < innerHeight && !CSS.highlights.has("spine-excerpt") && getSelection().isCollapsed;
+  }));
   assert.deepEqual(state.errors, []);
 });

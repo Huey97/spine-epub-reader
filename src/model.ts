@@ -22,6 +22,27 @@ export interface Bookmark {
   id: string;
   position: Position;
   label: string;
+  excerpt?: Excerpt;
+}
+
+export interface Excerpt {
+  kind: "text" | "code";
+  range?: { start: number; endBlock: number; end: number };
+}
+
+export const maxExcerpt = 2000;
+export const maxBlockCopy = 1024 * 1024;
+export function validExcerpt(text: string): boolean {
+  return text.length <= maxExcerpt * 2 && !!text.trim() && Array.from(text).length <= maxExcerpt;
+}
+
+export function excerpt(value: unknown): Excerpt | undefined {
+  const item = value as Partial<Excerpt> | null;
+  if (item?.kind !== "text" && item?.kind !== "code") return;
+  const range = item.range;
+  const valid = range && [range.start, range.endBlock, range.end].every(n => Number.isSafeInteger(n) && n >= 0);
+  return valid ? { kind: item.kind, range: { start: range.start, endBlock: range.endBlock, end: range.end } } :
+    { kind: item.kind };
 }
 
 export const maxBookmarks = 100;
@@ -164,7 +185,9 @@ export type FromReader =
   | ({ type: "prefetchChapter"; id: number } & SectionLocation)
   | ({ type: "image"; id: number; index: number } & SectionLocation)
   | { type: "footnote"; path: string; id: number }
-  | { type: "saveBookmark"; position: Position; label: string }
+  | { type: "saveBookmark"; position: Position; label: string; excerpt?: Excerpt; id?: number }
+  | { type: "copyExcerpt"; position: Position; label: string; excerpt: Excerpt; id: number }
+  | { type: "copyBlock"; text: string; id: number }
   | { type: "removeBookmark"; id: string }
   | { type: "copyBookmarks" }
   | { type: "position"; value: Position }
@@ -176,12 +199,13 @@ export type FromReader =
   | { type: "external"; url: string };
 
 export type ToReader =
-  | { type: "book"; book: BookInfo; preferences: Preferences; position?: Position; bookmarks: Bookmark[] }
+  | { type: "book"; book: BookInfo; preferences: Preferences; position?: Position; bookmarks: Bookmark[]; bookmarkReadFailed?: boolean }
   | { type: "chapter"; chapter: Chapter; id: number }
   | { type: "image"; id: number; asset?: ImageAsset }
   | ({ type: "prefetchedChapter"; chapter: Chapter; id: number } & SectionLocation)
   | { type: "footnote"; chapter?: Chapter; id: number }
-  | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" }
+  | { type: "bookmarks"; bookmarks: Bookmark[]; status?: "saved" | "removed" | "existing" | "failed" | "full"; id?: number }
+  | { type: "textCopied"; id: number; success: boolean }
   | { type: "bookmarksCopied"; success: boolean }
   | { type: "searchHits"; hits: SearchHit[]; id: number }
   | { type: "search"; truncated: boolean; skipped: number; id: number }

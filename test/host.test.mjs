@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { compileFunction } from "node:vm";
 import { marked } from "marked";
@@ -65,6 +66,7 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
       linksAndImages: [...markdown.replace(languageLink, "").matchAll(/\]\(([^)]+)\)|\b(?:href|src|srcset)="([^"]+)"/g)]
         .map(([, link, attribute]) => link ?? attribute)
         .filter((target) => !target.startsWith("#")),
+      daisyMedians: [...markdown.matchAll(/(\d+) *(?:–|à) *(\d+) ms/g)].map(([, low, high]) => [low, high]),
       // This table uses whole milliseconds, with locale-specific thousands separators.
       benchmarkRows: benchmark?.split("\n").slice(2)
         .map((row) => row.replace(/(?<=\d)[,.\u00a0\u202f ](?=\d{3}\b)/g, "")),
@@ -72,6 +74,7 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
   };
   const english = contents(await readme(files.get("en")));
   const { version } = JSON.parse(await readme("package.json"));
+  assert.equal(english.daisyMedians.length, 3);
   const spineRows = english.benchmarkRows.filter((row) => row.includes("**Spine "));
   assert.equal(spineRows.length, 1);
   assert.ok(spineRows[0].includes("**Spine " + version + "**"));
@@ -90,7 +93,7 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
   }
 });
 
-async function readerHost(t, storedBookmarks = [], entries) {
+async function readerHost(t, storedBookmarks = [], entries, beforeWrite) {
   const directory = await mkdtemp(join(tmpdir(), "spine-host-"));
   const file = join(directory, "Fixture.epub");
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -116,6 +119,16 @@ async function readerHost(t, storedBookmarks = [], entries) {
   const api = {
     Uri: { joinPath: (base, ...parts) => new URL(parts.join("/"), base) },
     EventEmitter,
+    workspace: { fs: {
+      createDirectory: dir => mkdir(dir, { recursive: true }),
+      readFile: async file => {
+        try { return await readFile(file); }
+        catch (error) { if (error.code === "ENOENT") error.code = "FileNotFound"; throw error; }
+      },
+      writeFile,
+      rename: async (source, target) => { await beforeWrite?.("bookmarks"); await rename(source, target); },
+      delete: file => rm(file),
+    } },
     env: { language: "en", clipboard: { writeText: async (value) => clipboard.push(value) } },
     window: { registerCustomEditorProvider: (_, candidate) => { provider = candidate; } },
     commands: { registerCommand: () => ({ dispose() {} }) },
@@ -126,10 +139,11 @@ async function readerHost(t, storedBookmarks = [], entries) {
   );
   module.exports.activate({
     extensionUri: new URL("file:///extension/"),
+    globalStorageUri: pathToFileURL(join(directory, "storage") + "/"),
     subscriptions: [],
     globalState: {
       get: (key, fallback) => values.get(key) ?? fallback,
-      update: async (key, value) => { values.set(key, value); },
+      update: async (key, value) => { await beforeWrite?.(key); values.set(key, value); },
     },
   });
   const document = provider.openCustomDocument({ scheme: "file", path: file, fsPath: file, toString: () => file });
@@ -146,7 +160,7 @@ async function readerHost(t, storedBookmarks = [], entries) {
   t.after(() => { disposePanel(); document.dispose(); });
   const book = await document.load;
   assert.ok(typeof book !== "string");
-  return { receive, messages, book, clipboard };
+  return { receive, messages, book, clipboard, document };
 }
 
 test("A recreated Webview cannot receive a footnote response from the previous session", async (t) => {
@@ -303,4 +317,114 @@ test("The scan reader rejects foreign paths, serializes reads and drops stale We
   assert.deepEqual(replies.map(({ id }) => id), [6]);
   assert.equal(replies[0].asset.mime, "image/png");
   assert.equal(replies[0].asset.bytes.constructor, Uint8Array);
+});
+
+test("Saved excerpts retain full text, coexist with positions, and export as literal Markdown", async (t) => {
+  const { receive, messages, clipboard } = await readerHost(t);
+  const position = { path: paths.first, block: 7, offset: 0, fraction: 0.3 };
+  const save = { type: "saveBookmark", label: "regular", position };
+  await receive(save);
+  const label = "台灣語 · 한국어 · <b>tag</b> [link](x)\n# Heading\n" + "😀".repeat(230);
+  const excerpt = { kind: "text", range: { start: 3, endBlock: 8, end: 2 } };
+  await receive({ ...save, label, excerpt, id: 4 });
+  assert.equal(messages.at(-1).status, "saved");
+  assert.equal(messages.at(-1).id, 4);
+  await receive({ ...save, label, excerpt });
+  assert.equal(messages.at(-1).status, "existing");
+  const code = "  SELECT 1;\n\t-- 中文\n\n```\n<img src=x>";
+  await receive({ ...save, label: code, excerpt: { kind: "code" } });
+  await receive({ type: "ready" });
+  const entries = messages.at(-1).bookmarks;
+  assert.equal(entries.length, 3);
+  assert.equal(entries[1].label, label);
+  assert.deepEqual(entries[1].excerpt, excerpt);
+  await receive({ type: "copyBookmarks" });
+  const html = marked.parse(clipboard[0]);
+  assert.match(html, /<blockquote>/);
+  assert.match(html, /<pre><code>  SELECT 1;\n\t-- 中文\n\n```/);
+  assert.doesNotMatch(html, /<img |<b>|<a |<h1>Heading/);
+  await receive({ type: "copyExcerpt", position, label, excerpt, id: 12 });
+  assert.deepEqual(messages.at(-1), { type: "textCopied", success: true, id: 12 });
+  assert.match(clipboard[1], /^# 数据库读本\n\n## 事务日志\n\n\*30%\*/);
+  assert.doesNotMatch(clipboard[1], /regular|SELECT/);
+  await receive({ type: "copyBlock", id: 13, text: code });
+  assert.equal(clipboard[2], code);
+});
+
+test("Oversized and malformed text actions never overwrite the clipboard or stored bookmarks", async (t) => {
+  const { receive, messages, clipboard } = await readerHost(t);
+  const position = { path: paths.first, block: 7, offset: 0, fraction: 0.3 };
+  for (const [label, excerpt] of [["x".repeat(2001), { kind: "text" }], [" ", { kind: "text" }], ["x", { kind: "unknown" }]]) {
+    await receive({ type: "saveBookmark", position, label, excerpt, id: 7 });
+    assert.equal(messages.at(-1).status, "failed");
+    await receive({ type: "copyExcerpt", position, label, excerpt, id: 8 });
+    assert.equal(messages.at(-1).success, false);
+  }
+  await receive({ type: "copyBlock", id: 9, text: "x".repeat(1024 * 1024 + 1) });
+  assert.equal(messages.at(-1).success, false);
+  await receive({ type: "ready" });
+  assert.deepEqual(messages.at(-1).bookmarks, []);
+  assert.deepEqual(clipboard, []);
+});
+
+test("A delayed position write cannot overwrite an excerpt or appearance change", async (t) => {
+  const pending = Promise.withResolvers();
+  const started = [];
+  const { receive, messages } = await readerHost(t, [], undefined, async key => {
+    started.push(key);
+    if (key === "readingPositions") await pending.promise;
+  });
+  const position = { path: paths.first, block: 7, offset: 0, fraction: 0.3 };
+  const writes = Promise.all([
+    receive({ type: "position", value: position }),
+    receive({ type: "saveBookmark", position, label: "Selection", excerpt: { kind: "text" } }),
+    receive({ type: "preferences", value: { theme: "dark" } }),
+  ]);
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(started, ["readingPositions"]);
+  } finally {
+    pending.resolve();
+    await writes;
+  }
+  assert.deepEqual(started, ["readingPositions", "bookmarks", "appearance"]);
+  await receive({ type: "ready" });
+  assert.equal(messages.at(-1).bookmarks[0].label, "Selection");
+  assert.equal(messages.at(-1).preferences.theme, "dark");
+});
+
+test("Book-local storage migrates legacy bookmarks and deleting the last one survives reload", async (t) => {
+  const position = { path: paths.first, offset: 0, fraction: 0.1 };
+  const legacy = { id: "legacy", label: "Legacy", position };
+  const { receive, messages, document } = await readerHost(t, [legacy]);
+  await receive({ type: "saveBookmark", position, excerpt: { kind: "text" }, label: "摘录" });
+  await document.loadBookmarks();
+  await receive({ type: "ready" });
+  const saved = messages.at(-1).bookmarks;
+  assert.deepEqual(saved.map(entry => entry.label), ["摘录", "Legacy"]);
+  for (const { id } of saved) await receive({ type: "removeBookmark", id });
+  await document.loadBookmarks();
+  await receive({ type: "ready" });
+  assert.deepEqual(messages.at(-1).bookmarks, []);
+  assert.deepEqual(JSON.parse(await readFile(document.bookmarkFile, "utf8")), []);
+});
+
+test("Failed replacement and unreadable storage both leave the preceding file untouched", async (t) => {
+  let fail = false;
+  const { receive, messages, document } = await readerHost(t, [], undefined, async key => {
+    if (key === "bookmarks" && fail) throw new Error("Could not rename");
+  });
+  const position = { path: paths.first, offset: 0, fraction: 0.1 };
+  const save = { type: "saveBookmark", position, excerpt: { kind: "text" } };
+  await receive({ ...save, label: "First" });
+  const initial = await readFile(document.bookmarkFile, "utf8");
+  fail = true;
+  await receive({ ...save, label: "Second" });
+  assert.equal(messages.at(-1).status, "failed");
+  assert.equal(await readFile(document.bookmarkFile, "utf8"), initial);
+  fail = false;
+  await writeFile(document.bookmarkFile, "[");
+  await receive({ ...save, label: "Third" });
+  assert.equal(messages.at(-1).status, "failed");
+  assert.equal(await readFile(document.bookmarkFile, "utf8"), "[");
 });
