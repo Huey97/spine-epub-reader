@@ -1,5 +1,5 @@
 {
-  "extension.description": "VS Code でコードの横に EPUB を開けます。集中モード、章やスキャン画像への移動、全文検索、脚注のプレビュー、しおりに対応。ご意見や開発への参加を歓迎します。",
+  "extension.description": "VS Code でコードの隣に EPUB の技術書を開けます。全文検索、サンプルの一括コピー、抜粋の保存、Markdown 形式でのコピーに対応。ご意見や開発への参加を歓迎します。",
   "command.open": "EPUB を開く…",
   "command.openFile": "Spine EPUB Reader で開く",
   "command.openGuide": "使い方ガイドを開く"

@@ -1,5 +1,5 @@
 {
-  "extension.description": "Lesen Sie EPUBs neben Ihrem Code. Mit Fokusmodus, Sprung zu Kapiteln und Scans, Volltextsuche, Fußnoten und Lesezeichen. Feedback und Beiträge sind willkommen.",
+  "extension.description": "Lesen Sie technische EPUBs neben Ihrem Code. Durchsuchen Sie das Buch, kopieren Sie Beispiele, speichern Sie Auszüge und kopieren Sie sie als Markdown. Feedback und Beiträge sind willkommen.",
   "command.open": "EPUB öffnen…",
   "command.openFile": "Mit Spine EPUB Reader öffnen",
   "command.openGuide": "Leitfaden öffnen"

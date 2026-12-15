@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- Copy an entire preformatted example, including the parts scrolled out of view. Hover over the block or focus it and press Ctrl/Cmd+C.
+- Select a passage in reflowable text and choose Save excerpt or Copy Markdown. Markdown includes the book title and chapter, and keeps preformatted examples in code fences.
+- Reopen an excerpt from Bookmarks to highlight the selected words. If the text has changed, Spine falls back to the saved position.
+- Browse multiple results of the same search and return to your starting paragraph with one click.
+- Store each book’s bookmarks and excerpts separately from frequent reading progress updates. Keep existing bookmarks and migrate them on the first edit.
+- Refresh the light and dark VS Code recordings, performance measurements and all six guides.
+
 ## 0.5.5
 
 - Enter focus mode from the top-right corner. Press Esc to restore the toolbar, sidebar and reading progress at the same passage.

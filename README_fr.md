@@ -3,7 +3,7 @@
 <h1 align="center">Spine EPUB Reader</h1>
 
 <p align="center">
-  Lisez vos ouvrages techniques au format EPUB dans VS Code. Lancez une recherche dans tout le livre, consultez les notes de bas de page directement dans le texte et reprenez la lecture au dernier paragraphe lu.
+  Lisez vos EPUB techniques à côté de votre code. Recherchez un exemple, copiez tout le bloc ou conservez un extrait avec sa source, puis revenez au passage que vous lisiez.
 </p>
 
 <p align="center">
@@ -33,7 +33,8 @@
 
 ## Pourquoi Spine
 
-- **Environ 233 Kio à télécharger et des chapitres préchargés au fil de la lecture.** Lorsque vous approchez du bord d’une page, Spine prépare les chapitres voisins et garde une petite quantité de contenu en mémoire dans le lecteur.
+- **Du livre à l’éditeur.** Copiez un exemple préformaté en un clic. Sélectionnez un passage pour l’enregistrer dans les signets ou le copier au format Markdown avec le titre du livre et le chapitre.
+- **Environ 240 Kio à télécharger et des chapitres préchargés au fil de la lecture.** Lorsque vous approchez du bord d’une page, Spine prépare les chapitres voisins et garde une petite quantité de contenu en mémoire dans le lecteur.
 - **Parcourez les pages numérisées en faisant défiler le texte.** Lors de notre test sur un chapitre de 541 pages, Spine a décodé toutes les pages en conservant au maximum cinq images à la fois dans le document.
 - **Conçu pour les ouvrages techniques.** Sélectionnez et copiez le texte d’origine. Un léger espace visuel sépare les caractères chinois ou japonais des lettres latines et des chiffres. Les blocs de code et les tableaux trop larges défilent horizontalement dans la page. Spine prend en charge les polices intégrées, les annotations ruby avec recherche, le japonais en écriture verticale et les formules MathML 3, avec leurs délimiteurs et leurs séparateurs.
 - **Recherchez dans tout le livre.** Avec Ctrl/Cmd+F, les résultats s’affichent au fur et à mesure de la recherche dans les chapitres. Ouvrez un résultat pour surligner les mots correspondants dans le livre. Accédez à une page par son repère dans l’édition imprimée, affichez l’aperçu d’une note de bas de page ou revenez au paragraphe en cours. Ctrl/Cmd+Maj+F ouvre toujours la recherche dans l’espace de travail de VS Code.
@@ -73,18 +74,21 @@ Mesures effectuées avec VS Code 1.106.3 sur une machine Linux x64, à partir d�
 
 | Lecteur | De l’ouverture rapide (Quick Open) au décodage de la première illustration |
 | --- | ---: |
-| **Spine 0.5.5** | **438 ms** |
-| Zovo EPUB Viewer | 921 ms |
-| Office Viewer | 2 806 ms |
+| **Spine 0.6.0** | **363 ms** |
+| Zovo EPUB Viewer | 575 ms |
+| Office Viewer | 3 022 ms |
 
-Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **100 ms en médiane et de 167 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](docs/testing.md#055-性能对照)
+Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **116 ms en médiane et de 151 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](docs/testing.md#060-性能对照)
 
-Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **301 à 311 ms** pour Zovo, de **314 à 330 ms** pour Spine et de **660 à 685 ms** pour Office Viewer. [Livres de test publics et mesures](docs/testing.md#daisy-公开样书复测)
+Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **286 à 311 ms** pour Zovo, de **307 à 321 ms** pour Spine et de **660 à 699 ms** pour Office Viewer. [Livres de test publics et mesures](docs/testing.md#daisy-公开样书复测)
 
-Lors d’un test distinct sous Node.js avec l’EPUB illustré, le premier lot de résultats de recherche est apparu en **0,2 ms en médiane** et la recherche intégrale a pris **13,2 ms en médiane** sur 12 exécutions. Ces mesures portent sur le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+Lors d’un test distinct sous Node.js avec l’EPUB illustré, le premier lot de résultats de recherche est apparu en **0,2 ms en médiane** et la recherche intégrale a pris **13,7 ms en médiane** sur 12 exécutions. Ces mesures portent sur le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Lecture
 
+- **Copier un exemple en entier.** Dans un livre à mise en page adaptable, survolez un bloc `pre` et cliquez sur l’icône de copie. Vous pouvez aussi placer le focus sur le bloc, sans sélectionner de texte, et appuyer sur Ctrl/Cmd+C. Même les lignes hors écran sont copiées.
+- **Garder la source dans vos notes.** Sélectionnez jusqu’à 2 000 caractères dans le texte à mise en page adaptable. **Save excerpt** utilise l’un des 100 signets disponibles par livre. **Copy Markdown** copie le passage sans l’enregistrer. Une sélection dans un bloc préformaté devient un bloc de code Markdown. Ouvrez un extrait pour surligner le passage d’origine. Si la correspondance ne peut pas être vérifiée, Spine revient à la position enregistrée.
+- **Revenir après une recherche.** Parcourez plusieurs résultats d’une même recherche, puis cliquez une seule fois sur la flèche courbe en bas de page pour retrouver votre paragraphe de départ.
 - **Donnez toute la place au livre.** Cliquez sur l’icône à quatre coins en haut à droite pour masquer la barre d’outils, le volet latéral et le pied de page. Échap les rétablit au même passage. Ctrl/Cmd+F permet de chercher dans le livre même en mode concentration.
 - **Accédez à un passage et revenez à votre point de départ.** Cliquez sur la progression en bas de la fenêtre. Saisissez le numéro du chapitre et le pourcentage souhaité dans ce chapitre, ou le numéro de la page numérisée dans le chapitre. La flèche courbe vous ramène au passage précédent. Cliquez sur une page numérisée pour l’agrandir.
 - **Repérez-vous dans le livre.** Si la table des matières (Contents) est fermée au départ, Spine crée la liste des chapitres et le menu des pages imprimées à sa première ouverture. Filtrez les tables des matières longues en gardant les titres de niveau supérieur. Les numéros de page imprimés qui se répètent sont distingués par leur libellé. Si un lien pointe vers un exemple replié, Spine le déplie et affiche le passage visé.
@@ -142,7 +146,7 @@ Dans quatre cas choisis dans la suite de tests EPUB du W3C, Spine et Office View
 
 ## Retours et contributions
 
-Aidez-nous à faire de Spine le lecteur EPUB de référence dans VS Code. Dites-nous ce qui vous plaît, signalez un problème, suggérez une fonctionnalité ou ouvrez une pull request. Une capture d’écran, les étapes pour reproduire le problème ou un petit fichier EPUB que vous pouvez partager nous aident à faire de votre retour un cas de test. [Donner votre avis](https://github.com/Huey97/spine-epub-reader/issues/new/choose) · [Contribuer](#développement)
+Aidez-nous à faire de Spine le lecteur EPUB de référence dans VS Code. Dites-nous ce qui vous plaît, signalez un problème, suggérez une fonctionnalité ou ouvrez une pull request. Une capture d’écran, les étapes pour reproduire le problème ou un petit fichier EPUB que vous pouvez partager nous aident à faire de votre retour un cas de test. [Donner votre avis](https://github.com/Huey97/spine-epub-reader/issues/new/choose) · [Contribuer](#développement) · [Feuille de route](https://github.com/Huey97/spine-epub-reader/blob/main/docs/roadmap.md)
 
 ## Développement
 

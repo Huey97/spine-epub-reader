@@ -1,5 +1,5 @@
 {
-  "extension.description": "在 VS Code 里边写代码边读 EPUB。支持专注阅读、按章节或扫描页跳转、全文搜索、脚注预览和书签。欢迎反馈，一起改进。",
+  "extension.description": "在 VS Code 里边写代码边读 EPUB 技术书。支持全书搜索、整段复制示例、保存摘录和复制为 Markdown。欢迎反馈，一起改进。",
   "command.open": "打开 EPUB…",
   "command.openFile": "使用 Spine EPUB Reader 打开",
   "command.openGuide": "打开使用指南"
