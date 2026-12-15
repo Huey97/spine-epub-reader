@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5
+
+- Enter focus mode from the top-right corner. Press Esc to restore the toolbar, sidebar and reading progress at the same passage.
+- Click the footer to jump by chapter and percentage or go straight to a scan. Use the back arrow to return.
+- Scroll through supported image-only chapters with a small window of nearby scans. Zoom in, retry a failed page, and bookmark the page you are reading.
+- Open extra illustrations on demand when a regular chapter reaches its inline resource budget.
+- Keep Quick Open and the Command Palette available when focus is inside a chapter or footnote.
+- Refresh the light and dark VS Code demos, all six guides and the performance comparison.
+
 ## 0.5.3
 
 - Open disk-backed EPUBs up to 1 GiB. Virtual files that must be read entirely into memory are limited to 160 MiB.

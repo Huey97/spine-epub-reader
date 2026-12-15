@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
+  <a href="https://marketplace.visualstudio.com/items?itemName=spine-local.spine-epub-reader">Install in VS Code</a> · <a href="https://github.com/Huey97/spine-epub-reader/releases/latest">Download VSIX</a> · <a href="#why-spine">Why Spine</a> · <a href="#reading">Reading</a> ·
   <a href="#development">Development</a>
 </p>
 
@@ -33,7 +33,8 @@
 
 ## Why Spine
 
-- **About 225 KiB to download, with chapter preloading.** As you scroll toward a page edge, Spine gets the adjacent chapters ready and keeps a small buffer in the reader.
+- **About 233 KiB to download, with chapter preloading.** As you scroll toward a page edge, Spine gets the adjacent chapters ready and keeps a small buffer in the reader.
+- **Scroll through a scanned book.** In a 541-page test chapter, Spine decoded every page while keeping at most five scan images attached to the document at once.
 - **Select and copy the original text.** Spine adds a little visual space between Chinese or Japanese text and Latin letters or digits. Wide code and tables scroll within the page. Spine supports embedded fonts, searchable ruby, and vertical Japanese. MathML 3 formulas keep their brackets and separators.
 - **Look things up across chapters.** Press Ctrl/Cmd+F to search the book and see matches as each chapter is scanned. Open a result to highlight its text in the book. Jump to a printed page label, preview a footnote, or return to your paragraph. Ctrl/Cmd+Shift+F opens VS Code workspace search.
 - **Read offline.** Your reading position, bookmarks, and typography settings stay on the extension host. Spine collects no telemetry.
@@ -72,18 +73,20 @@ We tested a **74.3 MiB EPUB with 72 illustrated chapters** on one Linux x64 mach
 
 | Reader | Quick Open to first decoded illustration |
 | --- | ---: |
-| **Spine 0.5.3** | **356 ms** |
-| Zovo EPUB Viewer | 673 ms |
-| Office Viewer | 2,555 ms |
+| **Spine 0.5.5** | **438 ms** |
+| Zovo EPUB Viewer | 921 ms |
+| Office Viewer | 2,806 ms |
 
-Across 10 chapter changes in Spine, the time from switching chapters to image decode was **100 ms at the median and 134 ms at the 95th percentile (P95)**. We ran the first-image test once per reader, using separate VS Code profiles on the same machine. [Test setup and results](docs/testing.md#053-性能对照)
+Across 10 chapter changes in Spine, the time from switching chapters to image decode was **100 ms at the median and 167 ms at the 95th percentile (P95)**. We ran the first-image test once per reader, using separate VS Code profiles on the same machine. [Test setup and results](docs/testing.md#055-性能对照)
 
-Zovo decoded the cover fastest on all three small DAISY test books. We opened each book five times per reader. Median times across the three books were **279–296 ms** for Zovo, **297–314 ms** for Spine, and **653–665 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书复测)
+Zovo decoded the cover fastest on all three small DAISY test books. We opened each book five times per reader. Median times across the three books were **301–311 ms** for Zovo, **314–330 ms** for Spine, and **660–685 ms** for Office Viewer. [Public test books and measurements](docs/testing.md#daisy-公开样书复测)
 
-We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the EPUB engine returned the first batch of search results in **0.2 ms at the median** and finished the full scan in **12.5 ms at the median**. [Benchmark script](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
+We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the EPUB engine returned the first batch of search results in **0.2 ms at the median** and finished the full scan in **13.2 ms at the median**. [Benchmark script](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 
 ## Reading
 
+- **Make room for the book.** Click the four-corner icon at the top right to hide the toolbar, sidebar and footer. Press Esc to bring them back at the same passage. Ctrl/Cmd+F opens book search even in focus mode.
+- **Jump and return.** Click the progress indicator at the bottom. Enter a chapter number and a percentage within that chapter, or enter the scan number in a scanned chapter. Use the curved arrow to return. Click a scan to zoom in.
 - **Move around the book.** If Contents starts closed, Spine builds the chapter list and printed page menu when you first open it. Filter a long table of contents to see matches with their parent headings. Spine labels duplicate printed page numbers separately and expands a collapsed example when you follow a link to it.
 - **Make room in a narrow split.** Close the sidebar with its close button or click back into the page.
 - **Look up a footnote and keep reading.** Preview marked footnotes and follow links to nested notes in place. Save up to 100 bookmarks per book and copy them as Markdown grouped by chapter. Spine remembers your last paragraph across sessions.
@@ -98,13 +101,14 @@ We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the
 | --- | --- |
 | Find text in the book | **Ctrl+F** or **Cmd+F**. Selected text from the page or a footnote fills the search field. |
 | Step through results from the search field | **Enter** or **Shift+Enter** after matches appear |
+| Open VS Code Quick Open or the Command Palette from the book | **Ctrl/Cmd+P** or **Ctrl/Cmd+Shift+P** |
 | Previous or next page | Scroll past the top or bottom, or press **Left** or **Right** with the text focused |
 | Read with the keyboard | **Page Down** or **Space** scrolls down. **Page Up** or **Shift+Space** scrolls up. Press again at a page edge to continue. |
 | Close the current illustration, footnote, appearance panel, or sidebar | **Esc** |
 
 If an EPUB lists the same chapter more than once, Spine tracks progress and bookmarks for each occurrence. Links in the book open the first occurrence in the main reading order.
 
-Spine reads the book index up front, then loads chapters and their assets as needed. It opens **DRM-free EPUB 2 and 3** files up to **1,024 MiB (1 GiB)** from disk. Virtual file systems that send the whole file to the extension host have a **160 MiB** limit. Read by scrolling through chapters or zoom in on basic single-page fixed layouts. Spine loads up to **20 MiB** of embedded resources per chapter and shows placeholders for images that exceed that budget. A scanned EPUB that stores many pages in one chapter can hit this limit. Pagination, spreads, audio, video, and media overlays are outside the current scope.
+Spine reads the book index up front, then loads chapters and their assets as needed. It opens **DRM-free EPUB 2 and 3** files up to **1,024 MiB (1 GiB)** from disk. Virtual file systems that send the whole file to the extension host have a **160 MiB** limit. Read by scrolling through chapters or zoom in on basic single-page fixed layouts. Regular chapters can embed up to **20 MiB** of resources. Use **View illustration** to open additional local raster images individually. Simple image-only chapters with at least three large, portrait-like images and explicit dimensions can stream scans as you scroll. Scan numbers count images within the chapter and may differ from printed page numbers. The limit per image is **12 MiB**. Spine does not perform OCR. Pagination, spreads, audio, video, and media overlays are outside the current scope.
 
 Spine prepares the adjacent chapter as you approach the page edge. One continuous trackpad gesture in the same direction crosses at most one chapter boundary. Scroll back past the edge to pick up at the end of the previous page. If a chapter fails to load, retry it from the reading pane or skip to the next page.
 

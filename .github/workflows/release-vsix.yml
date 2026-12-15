@@ -47,5 +47,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes="$(awk -v version="$version" '
+            /^## / { if (active) exit; active = ($0 == "## " version); next }
+            active && NF { print }
+          ' CHANGELOG.md)"
+          extra=()
+          if [[ -n "$notes" ]]; then extra=(--notes "$notes"); fi
           gh release create "$GITHUB_REF_NAME" "$SPINE_VSIX" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --latest --generate-notes --title "Spine EPUB Reader ${GITHUB_REF_NAME#v}"
+            --verify-tag --latest --generate-notes "${extra[@]}" --title "Spine EPUB Reader $version"
