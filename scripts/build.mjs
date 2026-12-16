@@ -20,7 +20,7 @@ const [extension, reader] = await Promise.all([
   }),
   build({
     ...common,
-    entryPoints: ["src/epub/index.ts", "src/webview/html.ts"],
+    entryPoints: ["src/epub/index.ts", "src/webview/html.ts", "src/model.ts"],
     outdir: "dist/test",
     platform: "node",
     format: "esm",

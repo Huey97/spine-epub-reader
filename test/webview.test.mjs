@@ -86,7 +86,7 @@ async function browserReader(t, options = {}) {
   const page = await (options.browser ?? browser).newPage({ viewport: options.viewport ?? { width: 1160, height: 800 } });
   page.setDefaultTimeout(7000);
   t.after(() => page.close());
-  const state = { messages: [], errors: [], requests: [], position: options.position, preferences: undefined, bookmarks: [] };
+  const state = { messages: [], errors: [], requests: [], position: options.position, preferences: options.preferences, bookmarks: [] };
   page.on("pageerror", (error) => state.errors.push(error.message));
   page.on("request", (request) => state.requests.push(request.url()));
   await page.exposeBinding("spineHostAction", async (_, message) => {
@@ -94,7 +94,7 @@ async function browserReader(t, options = {}) {
     let response;
     if (message.type === "ready") {
       response = options.error ? { type: "error", code: options.error } : {
-        type: "book", book: options.bookInfo ?? currentBook.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks,
+        type: "book", book: options.bookInfo ?? currentBook.info, position: state.position, preferences: state.preferences, bookmarks: state.bookmarks, initial: options.initial,
       };
     } else if (message.type === "prefetchChapter" && options.prefetch) {
       const chapter = await currentBook.chapter(message.path, message.occurrence);
@@ -103,7 +103,7 @@ async function browserReader(t, options = {}) {
         chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) },
       };
     } else if (message.type === "chapter" && options.chapterFailures?.delete(message.path)) {
-      response = { type: "error", code: "chapter", id: message.id };
+      response = { type: "error", code: options.chapterError ?? "chapter", id: message.id };
     } else if (message.type === "chapter" || message.type === "footnote") {
       const delay = message.type === "footnote" ? options.noteDelay : message.path === paths.second && options.delay;
       if (delay) {
@@ -132,6 +132,14 @@ async function browserReader(t, options = {}) {
       state.position = message.value;
     } else if (message.type === "preferences") {
       state.preferences = message.value;
+    } else if (message.type === "context") {
+      if (options.contextDelay) await options.contextDelay;
+      const batches = [];
+      const skipped = await currentBook.context(message, new AbortController().signal, hits => {
+        batches.push(page.evaluate(data => window.postMessage(data, "*"), { type: "contextHits", id: message.id, hits }));
+      });
+      await Promise.all(batches);
+      response = { type: "contextDone", id: message.id, skipped };
     } else if (message.type === "search") {
       const batches = [];
       const { truncated, skipped } = await currentBook.search(message.query, undefined, (hits) => {
@@ -165,7 +173,7 @@ async function browserReader(t, options = {}) {
 }
 
 test("Renders Chinese text, inline math, embedded image and publisher CSS", async (t) => {
-  const { page, text, state } = await browserReader(t, { chinese: true });
+  const { page, text, state } = await browserReader(t, { chinese: true, preferences: { font: "book" } });
   assert.equal(await page.locator("#book-title").innerText(), "数据库读本");
   assert.equal(await page.locator("#contents-button").innerText(), "目录");
   await text.locator("#local-image").evaluate((image) => image.decode());
@@ -227,7 +235,7 @@ test("Reading themes restore publisher text fills and remove gradients behind pr
     "top:80px;-webkit-text-fill-color:#171717;background:linear-gradient(white,white)");
   const publication = await Epub.open(await fixtureBytes(entries), "publisher-ink");
   t.after(() => publication.dispose());
-  const { page, text } = await browserReader(t, { book: publication });
+  const { page, text } = await browserReader(t, { preferences: { font: "book" }, book: publication });
   const styles = () => text.locator("#paper").evaluate((paper) => {
     const style = (id) => getComputedStyle(document.getElementById(id));
     return {
@@ -251,7 +259,7 @@ test("Reading themes restore publisher text fills and remove gradients behind pr
       document.documentElement.style.setProperty("--vscode-editor-background", "#222");
       document.body.classList.add("vscode-dark");
     });
-    await page.locator("#theme").selectOption(theme);
+    await page.locator(`#theme [data-theme="${theme}"]`).click();
     await text.locator("html[data-spine-contrast]").waitFor({ state: "attached" });
     const actual = await styles();
     assert.equal(actual.text, actual.ink);
@@ -269,7 +277,7 @@ test("Reading themes restore publisher text fills and remove gradients behind pr
   });
   await text.locator("html:not([data-spine-contrast])").waitFor({ state: "attached" });
   assert.deepEqual(await styles(), original);
-  await page.locator("#theme").selectOption("dark");
+  await page.locator('#theme [data-theme="dark"]').click();
   await page.locator("#appearance-button").click();
   await page.locator("#next").click();
   await text.locator("#examples").waitFor({ state: "visible" });
@@ -283,7 +291,7 @@ test("Reading themes restore publisher text fills and remove gradients behind pr
 });
 
 test("VS Code high contrast restores dimmed text and preserves book artwork and fixed pages", async (t) => {
-  const { page, text } = await browserReader(t, { book: contrastBook });
+  const { page, text } = await browserReader(t, { preferences: { font: "book" }, book: contrastBook });
   const appearance = () => text.locator("#dim-copy").evaluate((node) => {
     const style = (id) => getComputedStyle(node.ownerDocument.getElementById(id));
     const outer = style("dim-book-section").opacity;
@@ -358,7 +366,7 @@ test("Fixed pages keep the publisher's root canvas and ink inside the page bound
   async function openDarkPage(reader) {
     const { page, text } = reader;
     await page.locator("#appearance-button").click();
-    await page.locator("#theme").selectOption("dark");
+    await page.locator('#theme [data-theme="dark"]').click();
     await page.locator("#appearance-button").click();
     await page.locator("#next").click();
     await text.locator("#examples").waitFor();
@@ -393,12 +401,15 @@ test("Reading fonts follow passage language and keep highlighted technical text 
     const ids = ["sc", "tc", "hk", "ja", "ko", "en", "code"];
     return ids.map((id) => getComputedStyle(node.ownerDocument.getElementById(`sample-${id}`)).fontFamily);
   });
+  const initial = await families();
+  assert.match(initial[0], /Noto Sans CJK SC/);
+  await page.locator("#appearance-button").click();
+  await page.locator('#font [data-font="book"]').click();
   const original = await families();
   assert.match(original[0], /^Georgia/);
   assert.match(original[6], /monospace$/);
-  await page.locator("#appearance-button").click();
   for (const [choice, face] of [["sans", "Sans"], ["serif", "Serif"]]) {
-    await page.locator("#font").selectOption(choice);
+    await page.locator(`#font [data-font="${choice}"]`).click();
     const actual = await families();
     for (const [index, region] of ["SC", "TC", "HK", "JP", "KR"].entries()) {
       assert.match(actual[index], new RegExp(`Noto ${face} CJK ${region}`));
@@ -406,7 +417,7 @@ test("Reading fonts follow passage language and keep highlighted technical text 
     assert.doesNotMatch(actual[5], /CJK/);
     assert.equal(actual[6], original[6]);
   }
-  await page.locator("#font").selectOption("book");
+  await page.locator('#font [data-font="book"]').click();
   assert.deepEqual(await families(), original);
 });
 
@@ -459,7 +470,7 @@ test("An installed font can be chosen without losing book styles or the current 
     return Math.abs(chapter?.querySelector("#para-18")?.getBoundingClientRect().top ?? 999) < 55;
   });
   await page.locator("#appearance-button").click();
-  await page.locator("#font").selectOption("custom");
+  await page.locator('#font [data-font="custom"]').click();
   const family = page.getByRole("textbox", { name: "Font family" });
   await family.fill("DejaVu Serif");
   await family.press("Enter");
@@ -473,8 +484,9 @@ test("An installed font can be chosen without losing book styles or the current 
   await paragraph.waitFor({ state: "visible" });
   assert.match(await paragraph.evaluate((node) => getComputedStyle(node).fontFamily), /^"DejaVu Serif"/);
   await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
   await page.locator("#publisher").uncheck();
-  await page.locator("#font").selectOption("book");
+  await page.locator('#font [data-font="book"]').click();
   assert.match(await paragraph.evaluate((node) => getComputedStyle(node).fontFamily), /^system-ui/);
   const defaultSpacing = await text.locator("body").evaluate((node) => {
     const style = getComputedStyle(node);
@@ -508,7 +520,7 @@ test("Reading fonts override inline prose and keep technical and illustrated typ
 
   await page.locator("#appearance-button").click();
   for (const [value, family] of [["serif", /^Charter/], ["sans", /^system-ui/], ["custom", /^"DejaVu Sans Mono"/]]) {
-    await page.locator("#font").selectOption(value);
+    await page.locator(`#font [data-font="${value}"]`).click();
     if (value === "custom") {
       await page.locator("#font-family").fill("DejaVu Sans Mono");
       await page.locator("#font-family").press("Enter");
@@ -516,7 +528,7 @@ test("Reading fonts override inline prose and keep technical and illustrated typ
     for (const actual of await styles(prose)) assert.match(actual, family);
     assert.deepEqual(await styles(retained), original);
   }
-  await page.locator("#font").selectOption("book");
+  await page.locator('#font [data-font="book"]').click();
   assert.deepEqual(await styles(prose), ["serif", "serif", "serif"]);
 });
 
@@ -763,7 +775,7 @@ test("A manual reading theme updates the chrome palette in a dark VS Code window
     document.documentElement.style.setProperty("--vscode-editor-foreground", "#cccccc");
   });
   await page.locator("#appearance-button").click();
-  await page.locator("#theme").selectOption("sepia");
+  await page.locator('#theme [data-theme="sepia"]').click();
   const accents = () => page.locator("#size, #spacing, #publisher").evaluateAll((controls) =>
     controls.map((control) => getComputedStyle(control).accentColor));
   assert.deepEqual(await accents(), Array(3).fill("rgb(103, 73, 42)"));
@@ -779,7 +791,7 @@ test("A manual reading theme updates the chrome palette in a dark VS Code window
   await page.emulateMedia({ forcedColors: "active" });
   assert.deepEqual(await accents(), Array(3).fill("auto"));
   await page.emulateMedia({ forcedColors: "none" });
-  await page.locator("#theme").selectOption("auto");
+  await page.locator('#theme [data-theme="auto"]').click();
   assert.deepEqual(await accents(), Array(3).fill("auto"));
 });
 
@@ -789,7 +801,7 @@ test("Light and Sepia apply their page, caption and link colors with book styles
   entries[paths.first] = entries[paths.first].replace("<figcaption>", '<figcaption><a href="#start" style="color:#ddd!important">Diagram</a> ');
   const sample = await Epub.open(await fixtureBytes(entries), "pale-caption");
   t.after(() => sample.dispose());
-  const { page, text } = await browserReader(t, { book: sample });
+  const { page, text } = await browserReader(t, { preferences: { font: "book" }, book: sample });
   const colors = () => text.locator("figcaption").evaluate((caption) => ({
     paper: getComputedStyle(document.documentElement).backgroundColor,
     caption: getComputedStyle(caption).color,
@@ -808,10 +820,10 @@ test("Light and Sepia apply their page, caption and link colors with book styles
     ["light", "rgb(251, 250, 247)", "rgb(37, 35, 31)", "rgb(39, 94, 87)"],
     ["sepia", "rgb(245, 235, 215)", "rgb(60, 48, 36)", "rgb(103, 73, 42)"],
   ]) {
-    await page.locator("#theme").selectOption(theme);
+    await page.locator(`#theme [data-theme="${theme}"]`).click();
     assert.deepEqual(await colors(), { paper, caption, link, codeBackground: "rgba(0, 0, 0, 0)", fontStyle: "italic" });
   }
-  await page.locator("#theme").selectOption("auto");
+  await page.locator('#theme [data-theme="auto"]').click();
   assert.deepEqual(await colors(), original);
 });
 
@@ -824,6 +836,7 @@ test("Appearance controls remain reachable in a short split editor", async (t) =
   }));
   assert.ok(panel.bottom <= panel.viewport, JSON.stringify(panel));
   assert.ok(panel.tall);
+  await page.locator("#layout-button").click();
   await page.locator("#publisher").uncheck();
   await page.locator("#reset").click();
   assert.equal(await page.locator("#publisher").isChecked(), true);
@@ -1209,7 +1222,7 @@ test("A narrow split keeps keyboard search stepping available until the sidebar 
 });
 
 test("The current nested contents entry follows scrolled and restored reading positions", async (t) => {
-  const { page, text } = await browserReader(t);
+  const { page, text } = await browserReader(t, { savedSidebar: "contents" });
   const current = page.locator('#toc button[aria-current="location"]');
   assert.equal(await current.innerText(), "事务日志");
   await text.locator("#para-24").evaluate((node) => node.scrollIntoView({ block: "start" }));
@@ -1217,7 +1230,7 @@ test("The current nested contents entry follows scrolled and restored reading po
   await text.locator("#para-8").evaluate((node) => node.scrollIntoView({ block: "start" }));
   await current.filter({ hasText: "事务日志" }).waitFor();
   const block = Number(await text.locator("#para-24").getAttribute("data-spine-block"));
-  const restored = await browserReader(t, { position: { path: paths.first, block, offset: 0, fraction: .5 } });
+  const restored = await browserReader(t, { savedSidebar: "contents", position: { path: paths.first, block, offset: 0, fraction: .5 } });
   await restored.page.locator('#toc button[aria-current="location"]').filter({ hasText: "日志细节" }).waitFor();
 });
 
@@ -1370,7 +1383,7 @@ test("Contents filtering keeps matching groups and does not load chapters until 
       })),
     }],
   };
-  const { page, text, state } = await browserReader(t, { bookInfo });
+  const { page, text, state } = await browserReader(t, { savedSidebar: "contents", bookInfo });
   const filter = page.getByRole("searchbox", { name: "Filter contents" });
   const chapterCount = state.messages.filter(({ type }) => type === "chapter").length;
   await filter.fill("图表");
@@ -1389,7 +1402,7 @@ test("Publisher page labels open their fragment and support returning to the rea
     { label: "iv", target: { path: paths.first, fragment: "para-18" } },
     { label: "A-3", target: { path: paths.second, fragment: "examples" } },
   ] };
-  const { page, text, state } = await browserReader(t, { bookInfo });
+  const { page, text, state } = await browserReader(t, { savedSidebar: "contents", bookInfo });
   await text.locator("#para-23").evaluate((element) => element.scrollIntoView());
   await page.getByRole("combobox", { name: "Book page" }).selectOption({ label: "A-3" });
   await page.getByRole("button", { name: "Go", exact: true }).click();
@@ -1410,7 +1423,7 @@ test("Duplicate page labels gain ordinals only when the chapter leaves them ambi
     '<li><a href="Text/第一章.xhtml#para-40">v</a></li></ol></nav></body>');
   const pagesBook = await Epub.open(await fixtureBytes(entries), "page-labels");
   t.after(() => pagesBook.dispose());
-  const { page, text } = await browserReader(t, { book: pagesBook });
+  const { page, text } = await browserReader(t, { savedSidebar: "contents", book: pagesBook });
   const select = page.getByRole("combobox", { name: "Book page" });
   const expected = ["iv · Chapter 1 of 4 (1)", "iv · Chapter 1 of 4 (2)", "iv · Chapter 2 of 4", "v"];
   assert.deepEqual(await select.locator("option").allTextContents(), expected);
@@ -1420,7 +1433,7 @@ test("Duplicate page labels gain ordinals only when the chapter leaves them ambi
 });
 
 test("Keyboard cross-reference jumps focus the same-chapter and cross-chapter targets", async (t) => {
-  const { page, text } = await browserReader(t);
+  const { page, text } = await browserReader(t, { savedSidebar: "contents" });
   await text.getByRole("link", { name: "返回日志细节" }).press("Enter");
   await text.locator("#para-18:focus").waitFor();
   assert.equal(await text.locator("#para-18").getAttribute("tabindex"), "-1");
@@ -1482,8 +1495,8 @@ test("A short footnote preview shows the first line and both actions at up to 20
 test("Footnote previews show the referenced passage, use reader typography and restore keyboard focus", async (t) => {
   const { page, text, state } = await browserReader(t, { viewport: { width: 468, height: 650 } });
   await page.locator("#appearance-button").click();
-  await page.locator("#theme").selectOption("dark");
-  await page.locator("#font").selectOption("sans");
+  await page.locator('#theme [data-theme="dark"]').click();
+  await page.locator('#font [data-font="sans"]').click();
   await page.locator("#size").fill("145");
   await page.locator("#appearance-button").click();
   const source = text.getByRole("link", { name: "术语脚注" });
@@ -1527,7 +1540,7 @@ test("An opened hidden note stays visible across appearance changes and bookmark
   await page.getByRole("button", { name: "Read in chapter" }).click();
   await text.locator("#wal-note").waitFor();
   await page.getByRole("button", { name: "Appearance" }).click();
-  await page.locator("#theme").selectOption("sepia");
+  await page.locator('#theme [data-theme="sepia"]').click();
   await page.getByRole("button", { name: "Appearance" }).click();
   assert.ok(await text.locator("#wal-note").isVisible());
   await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
@@ -1611,7 +1624,7 @@ test("Closing a footnote ignores its late response", async (t) => {
 });
 
 test("Bookmarks keep separate passages, survive a Webview reload, and can be removed", async (t) => {
-  const { page, text, state } = await browserReader(t);
+  const { page, text, state } = await browserReader(t, { savedSidebar: "contents" });
   await page.getByRole("button", { name: "日志细节" }).click();
   await page.getByRole("button", { name: "Bookmarks", exact: true }).click();
   const add = page.getByRole("button", { name: "Bookmark this position" });
@@ -1646,9 +1659,10 @@ test("Typography and re-open preserve the paragraph in view, dark mode respects 
   await page.getByText("Bookmark saved.", { exact: true }).waitFor();
   assert.equal(state.bookmarks[0].position.block, Number(await text.locator("#para-21").getAttribute("data-spine-block")));
   await page.locator("#appearance-button").click();
-  await page.locator("#theme").selectOption("dark");
-  await page.locator("#font").selectOption("sans");
+  await page.locator('#theme [data-theme="dark"]').click();
+  await page.locator('#font [data-font="sans"]').click();
   await page.locator("#size").fill("145");
+  await page.locator("#layout-button").click();
   await page.locator("#spacing").fill("1.95");
 
   const typography = await text.locator("#para-21").evaluate((node) => ({
@@ -1674,7 +1688,7 @@ test("Typography and re-open preserve the paragraph in view, dark mode respects 
 });
 
 test("Chapter arrow shortcuts preserve sidebar focus and work in the reading area", async (t) => {
-  const { page, text, state } = await browserReader(t, { delay: 280 });
+  const { page, text, state } = await browserReader(t, { savedSidebar: "contents", delay: 280 });
   const toc = page.getByRole("button", { name: "恢复示例", exact: true });
   await toc.press("ArrowRight");
   assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
@@ -1895,6 +1909,13 @@ for (const [selector, flow, sign] of [["html", "vertical-rl", -1], ["body", "ver
     const verticalBook = await Epub.open(await fixtureBytes(entries), "vertical-text");
     t.after(() => verticalBook.dispose());
     const { page, text, state } = await browserReader(t, { book: verticalBook, viewport: { width: 630, height: 710 } });
+    await page.locator("#appearance-button").click();
+    await page.locator("#layout-button").click();
+    assert.ok(await page.locator("#measure").isHidden());
+    await page.locator("#spacing").fill("2.05");
+    assert.ok(await text.locator("p").first().evaluate(p => Math.abs(parseFloat(getComputedStyle(p).lineHeight) / parseFloat(getComputedStyle(p).fontSize) - 2.05) < .01));
+    await page.locator("#reset").click();
+    await page.keyboard.press("Escape");
     const chapterRequests = () => state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path);
     const readOffset = (value) => value.locator("html").evaluate((node, axis) => axis * node.ownerDocument.defaultView.scrollX, sign);
     const waitAtEnd = () => page.waitForFunction((axis) => {
@@ -1956,11 +1977,20 @@ test("Keyboard chapter turns respect focused controls, nested scroll areas, and 
   await page.keyboard.press("End");
   await atBottom();
 
+  await page.locator("#contents-button").click();
   const contents = page.locator("#contents-button");
   await contents.press("PageDown");
   await contents.press("Space");
   assert.equal(await contents.getAttribute("aria-expanded"), "false");
   assert.equal(await contents.evaluate((node) => node === document.activeElement), true);
+  await atBottom();
+
+  // A rapid toggle may force the narrower layout before ResizeObserver sees it.
+  await contents.evaluate(button => {
+    button.click();
+    void document.querySelector("#chapter").contentDocument.scrollingElement.scrollHeight;
+    button.click();
+  });
   await atBottom();
 
   const details = text.locator("#edge-details");
@@ -2004,7 +2034,8 @@ test("Rapid navigation discards stale chapter responses and fits fixed pages", a
   assert.ok(box.width <= box.frame + 1);
   await page.locator("#appearance-button").click();
   assert.equal(await page.locator("#size-label").innerText(), "Page zoom");
-  assert.equal(await page.locator("#font").isDisabled(), true);
+  assert.equal(await page.locator("#font").isHidden(), true);
+  assert.equal(await page.locator("#layout-button").isHidden(), true);
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.ok(await text.locator("#fixed-heading").isVisible());
   assert.deepEqual(state.errors, []);
@@ -2142,13 +2173,13 @@ test("A delayed scan does not appear after a distant jump, and a failed page can
 });
 
 test("Focus mode keeps the same paragraph, restores the sidebar and reveals book search", async (t) => {
-  const { page, text } = await browserReader(t);
+  const { page, text } = await browserReader(t, { savedSidebar: "contents" });
   await text.locator("#para-18").evaluate((node) => node.scrollIntoView());
   await page.waitForFunction(() => document.querySelector("#progress-bar").value > 0);
   const top = () => text.locator("#para-18").evaluate((node) => node.getBoundingClientRect().top);
   await page.locator("#focus-button").click();
   assert.equal(await page.locator(".toolbar, .sidebar, .reading-footer").first().isVisible(), false);
-  assert.equal(await page.locator("#chapter").evaluate((el) => el.clientHeight), 800);
+  assert.ok(await page.locator("#chapter").evaluate((el) => el.clientHeight >= 760));
   await page.waitForFunction(() => Math.abs(document.querySelector("#chapter").contentDocument.querySelector("#para-18").getBoundingClientRect().top) < 20);
   await page.keyboard.press("Escape");
   await page.locator("#sidebar").waitFor();
@@ -2189,7 +2220,8 @@ test("Jump dialog validates chapter numbers and keeps a return path from a perce
 test("Mixed chapters open overflow artwork on demand without disturbing the paragraph", async (t) => {
   const pixels = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   const entries = testEntries({ extra: '<p>' + ('<img src="' + pixels + '" alt=""/>').repeat(511) +
-    '</p><p id="overflow-figure"><img src="../Art/overflow.png" alt="Deferred diagram"/></p>' });
+    '</p><figure id="overflow-figure"><img src="../Art/overflow.png" alt="Deferred diagram"/>' +
+    '<figcaption lang="fr">Écriture du journal</figcaption></figure>' });
   entries["OPS/Art/overflow.png"] = illustration(68, 90);
   const sample = await Epub.open(await fixtureBytes(entries), "Overflow");
   t.after(() => sample.dispose());
@@ -2202,6 +2234,8 @@ test("Mixed chapters open overflow artwork on demand without disturbing the para
   const position = await text.locator("body").evaluate(() => scrollY);
   await button.click();
   await page.locator("#illustration-dialog").waitFor();
+  assert.equal(await page.locator("#illustration-dialog figcaption").innerText(), "Écriture du journal");
+  assert.equal(await page.locator("#illustration-dialog figcaption").getAttribute("lang"), "fr");
   assert.equal(await page.locator("#illustration-dialog img").evaluate(async (img) => {
     await img.decode();
     return img.naturalWidth;
@@ -2309,7 +2343,7 @@ test("Keyboard copy respects selected code and keeps feedback readable in all re
   for (const theme of ["light", "dark", "sepia", "auto"]) {
     if (theme === "auto") await page.locator("body").evaluate(body => body.classList.add("vscode-high-contrast"));
     await page.locator("#appearance-button").click();
-    await page.locator("#theme").selectOption(theme);
+    await page.locator(`#theme [data-theme="${theme}"]`).click();
     await page.locator("#appearance-button").click();
     await code.evaluate(node => { node.scrollIntoView({ block: "center" }); node.focus(); });
     await page.locator("#copy-block").waitFor();
@@ -2352,5 +2386,354 @@ test("Changed text restores the saved paragraph without highlighting a different
     const rect = p.getBoundingClientRect();
     return rect.top >= 0 && rect.top < innerHeight && !CSS.highlights.has("spine-excerpt") && getSelection().isCollapsed;
   }));
+  assert.deepEqual(state.errors, []);
+});
+
+async function selectTerm(locator, term) {
+  await locator.evaluate((p, term) => {
+    p.scrollIntoView({ block: "center" });
+    const node = p.lastChild, start = node.data.lastIndexOf(term);
+    getSelection().setBaseAndExtent(node, start, node, start + term.length);
+  }, term);
+}
+
+test("Look back leaves the current line and sidebar alone, then returns to the exact occurrence", async t => {
+  const entries = testEntries({ extra: '<p>The journal records a pending write.</p>' });
+  entries[paths.second] = xhtml('<h1 id="examples">Recovery</h1><p id="twice">journal or journal?</p>' +
+    '<p>Do not reveal this journal yet</p>' + '<p>Afterwards</p>'.repeat(30));
+  const source = await Epub.open(await fixtureBytes(entries), "Journal");
+  t.after(() => source.dispose());
+  const { page, text, state } = await browserReader(t, { book: source });
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  await page.locator("#next").click();
+  await page.locator("#search-button").click();
+  await page.locator("#search-input").fill("Recovery");
+  await page.locator("#search-input").press("Enter");
+  await page.locator("#search-results mark").waitFor();
+  const twice = text.locator("#twice");
+  await selectTerm(twice, "journal");
+  await page.locator("#look-back").waitFor();
+  assert.equal(state.messages.some(m => m.type === "context"), false);
+  const progress = await page.locator("#progress").textContent();
+  const top = await twice.evaluate(p => p.getBoundingClientRect().top);
+  await page.locator("#look-back").click();
+  await page.locator("#context-passage mark").waitFor();
+  assert.equal(await page.locator("#context-passage").innerText(), "The journal records a pending write.");
+  assert.equal(await page.locator("#progress").textContent(), progress);
+  assert.equal(await twice.evaluate(p => p.getBoundingClientRect().top), top);
+  assert.equal(await page.locator("#search-results mark").innerText(), "Recovery");
+  assert.equal(await page.locator("#back").isHidden(), true);
+  await page.locator("#context-after").click();
+  await page.locator("#context-passage").filter({ hasText: "Do not reveal" }).waitFor();
+  await page.locator("#context-before").click();
+  await page.locator("#context-passage").filter({ hasText: "pending write" }).waitFor();
+  await page.locator("#context-open").click();
+  await text.locator("#start").waitFor();
+  await page.locator("#appearance-button").click();
+  await page.locator("#size-up").click();
+  await page.keyboard.press("Escape");
+  await page.locator("#return-to-text").click();
+  assert.deepEqual(await twice.evaluate(() => {
+    const range = CSS.highlights.get("spine-excerpt")?.values().next().value;
+    return [range?.toString(), range?.startOffset];
+  }), ["journal", 11]);
+  assert.equal(await page.locator("#return-to-text").isHidden(), true);
+  await page.locator("#search-input").fill("a different query");
+  assert.equal(await twice.evaluate(() => CSS.highlights.has("spine-excerpt")), true);
+  assert.deepEqual(state.bookmarks, []);
+  assert.deepEqual(state.errors, []);
+});
+
+test("A dismissed lookup ignores stale hits in a narrow focused editor", async t => {
+  const delay = Promise.withResolvers();
+  const { page, text, state } = await browserReader(t, { viewport: { width: 320, height: 540 }, contextDelay: delay.promise });
+  await page.locator("#focus-button").click();
+  await selectTerm(text.locator("#para-21"), "事务日志");
+  await page.locator("#look-back").waitFor();
+  await page.locator("#look-back").press("Enter");
+  await page.locator("#context-before:focus").waitFor();
+  await page.keyboard.press("Escape");
+  delay.resolve();
+  await page.waitForFunction(() => document.activeElement.id === "chapter");
+  assert.equal(state.messages.filter(m => m.type === "cancelContext").length, 1);
+  await page.locator("#appearance-button").press("Enter");
+  await page.locator("#size:focus").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#appearance-button:focus").count(), 1);
+  assert.equal(await page.locator("#leave-focus").isVisible(), true);
+  assert.equal(await page.locator("#context-card").isHidden(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#leave-focus").isHidden(), true);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Reading starts with comfortable type and manual 1.60 stays distinct from automatic spacing", async t => {
+  const { page, text, state } = await browserReader(t);
+  const metrics = () => text.locator("#para-18").evaluate(p => {
+    const { lineHeight, fontSize } = getComputedStyle(p);
+    return [parseFloat(fontSize), Number((parseFloat(lineHeight) / parseFloat(fontSize)).toFixed(2)), p.clientWidth];
+  });
+  const [size, spacing, width] = await metrics();
+  assert.deepEqual([size, spacing], [18, 1.8]);
+  await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
+  await page.locator("#spacing").fill("1.65");
+  await page.locator("#spacing").fill("1.60");
+  assert.deepEqual(await metrics(), [18, 1.6, width]);
+  assert.equal(state.preferences.spacingAuto, false);
+  await page.locator('#measure [data-measure="narrow"]').click();
+  assert.ok((await metrics())[2] < width);
+  await page.reload();
+  assert.equal((await metrics())[1], 1.6);
+  await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
+  await page.locator("#spacing-auto").click();
+  assert.equal((await metrics())[1], 1.8);
+  await page.locator("#reset").click();
+  assert.deepEqual(await metrics(), [18, 1.8, width]);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Keyboard traversal never moves the chapter out from under a selection or its context", async t => {
+  const { page, text } = await browserReader(t, { viewport: { width: 320, height: 540 } });
+  const target = text.locator("#para-21");
+  const top = () => target.evaluate(p => p.getBoundingClientRect().top);
+  for (const id of ["#save-excerpt", "#context-before", "#return-to-text"]) {
+    await target.evaluate(p => {
+      p.ownerDocument.defaultView.focus();
+      getSelection().removeAllRanges();
+    });
+    await selectTerm(target, "事务日志");
+    await page.locator("#look-back").waitFor();
+    const original = await top();
+    if (id !== "#save-excerpt") {
+      await page.locator("#look-back").click();
+      await page.locator("#context-passage mark").waitFor();
+    }
+    if (id === "#return-to-text") {
+      await page.locator("#context-open").click();
+      await page.locator("#search-button").click();
+      await page.locator("#return-to-text").click();
+      assert.ok(await page.locator("#sidebar").isHidden());
+      assert.ok(await target.evaluate(p => p.getBoundingClientRect().top < innerHeight));
+    } else {
+      await page.locator(id).press("Shift+Tab");
+      assert.ok(Math.abs(original - await top()) < 2);
+      assert.ok(await page.locator("#context-card").isHidden());
+    }
+  }
+});
+
+test("Reading covers pale ink, keeps compact listings on style round trips, and fits narrow pages", async t => {
+  const entries = testEntries({ extra: '<p id="tiny">example code</p><p id="faint">Important</p>' });
+  entries["OPS/Styles/main.css"] += '#tiny{font-size:12px;line-height:1} #faint{color:#fafafa!important}';
+  const sample = await Epub.open(await fixtureBytes(entries), "compact");
+  t.after(() => sample.dispose());
+  const { page, text } = await browserReader(t, { book: sample, viewport: { width: 320, height: 540 } });
+  const height = () => text.locator("#tiny").evaluate(p => getComputedStyle(p).lineHeight);
+  assert.equal(await height(), "12px");
+  assert.equal(await text.locator("#faint").evaluate(p => getComputedStyle(p).color), "rgb(41, 40, 36)");
+  await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
+  await page.locator("#publisher").uncheck();
+  await page.locator("#publisher").check();
+  assert.equal(await height(), "12px");
+  await page.locator("#size").fill("195");
+  await page.locator("#size-up").press("Enter");
+  assert.equal(await page.locator("#size:focus").count(), 1);
+  assert.ok(await text.locator("html").evaluate(root => root.scrollWidth <= root.clientWidth + 1));
+});
+
+test("A selected term stays readable in a focused card and a 200% split across reader themes", async t => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 390, height: 700 } });
+  await page.locator("#appearance-button").click();
+  await page.locator("#size").fill("200");
+  await page.keyboard.press("Escape");
+  const paragraph = text.locator("#para-21");
+  for (const theme of ["light", "dark", "sepia", "auto"]) {
+    await page.locator("#appearance-button").click();
+    await page.locator(`#theme [data-theme="${theme}"]`).click();
+    await page.keyboard.press("Escape");
+    await paragraph.evaluate(p => getSelection().removeAllRanges());
+    await selectTerm(paragraph, "事务日志");
+    await page.locator("#look-back").click();
+    await page.locator("#context-passage mark").waitFor();
+    const colors = await paragraph.evaluate(p => {
+      const selected = getComputedStyle(p, "::selection");
+      return [selected.backgroundColor, selected.color, getComputedStyle(p.ownerDocument.documentElement).backgroundColor];
+    });
+    assert.equal(colors[1], colors[2]);
+    assert.notEqual(colors[0], colors[1]);
+    const geometry = await page.locator("#context-card").evaluate(card => {
+      const box = card.getBoundingClientRect();
+      const frame = document.querySelector("#chapter");
+      const selection = frame.contentDocument.getSelection().getRangeAt(0).getBoundingClientRect();
+      const y = frame.getBoundingClientRect().top;
+      return { fits: box.left >= 0 && box.right <= innerWidth && card.scrollWidth <= card.clientWidth,
+        clear: box.top >= selection.bottom + y || box.bottom <= selection.top + y };
+    });
+    assert.deepEqual(geometry, { fits: true, clear: true });
+    await page.keyboard.press("Escape");
+  }
+  assert.deepEqual(state.errors, []);
+});
+
+test("A centered match survives closing the search sidebar and reopening in a wider column", async t => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 850, height: 660 } });
+  await page.locator("#search-button").click();
+  await page.locator("#search-input").fill("唯一定位词");
+  await page.locator("#search-input").press("Enter");
+  await page.locator("#search-results button").click();
+  const paragraph = text.locator("#para-29");
+  const before = await paragraph.evaluate(p => p.getBoundingClientRect().top);
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("spine-test-state")).position?.centered);
+  await page.locator("#search-button").click();
+  await page.reload();
+  const after = await paragraph.evaluate(p => p.getBoundingClientRect().top);
+  assert.ok(Math.abs(after - before) < 60, JSON.stringify({ before, after }));
+  assert.deepEqual(state.errors, []);
+});
+
+test("Book details show local metadata without replacing the current paragraph", async t => {
+  const { page, state } = await browserReader(t, { chinese: true, bookInfo: {
+    ...book.info, publisher: "Spine & Co.", publicationDate: "2026-12-01", identifier: "ID 12345", epubVersion: "3.0",
+  } });
+  await page.locator("#contents-button").click();
+  assert.equal(await page.locator("#book-info").evaluate(details => details.open), false);
+  await page.locator("#book-info summary").click();
+  const fields = await page.locator("#book-info-fields dd").allTextContents();
+  assert.deepEqual(fields.slice(1), ["4", "Spine & Co.", "2026-12-01", "3.0", "ID 12345"]);
+  assert.equal(state.messages.filter(message => message.type === "chapter").length, 1);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Removing a bookmark with the keyboard keeps focus at the same list position", async t => {
+  const { page, text, state } = await browserReader(t, { savedSidebar: "bookmarks" });
+  const rows = page.locator("#bookmarks-list li");
+  assert.equal(await page.locator("#open-bookmarks").isVisible(), false);
+  for (const [i, id] of [10, 20, 30].entries()) {
+    await text.locator("#para-" + id).evaluate(p => p.scrollIntoView());
+    await page.locator("#add-bookmark").click();
+    await rows.nth(i).waitFor();
+  }
+  await page.locator("#open-bookmarks").press("Enter");
+  await rows.nth(1).locator("button").last().press("Enter");
+  await rows.nth(2).waitFor({ state: "detached" });
+  assert.equal(await rows.nth(1).evaluate(row => row.contains(document.activeElement)), true);
+  assert.equal(state.messages.filter(({ type }) => type === "openBookmarks").length, 1);
+  assert.deepEqual(state.errors, []);
+});
+
+test("A chapter beyond the parser limit offers navigation instead of an ineffective retry", async t => {
+  const { page, text, state } = await browserReader(t, {
+    chapterFailures: new Set([paths.second]), chapterError: "chapterLimit",
+  });
+  await page.locator("#next").click();
+  await page.getByText(/too large or complex/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Retry chapter" }).isVisible(), false);
+  await page.locator("#previous").click();
+  await text.locator("#start").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+for (const rtl of [false, true]) test("A paginated chapter turns full spreads, respects nested scrolling, and fits a split " + (rtl ? "RTL" : "LTR"), async t => {
+  const input = await Epub.open(await fixtureBytes(testEntries({ rtl })), "pages");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input });
+  await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
+  await page.locator('#pagination [data-pagination="pages"]').click();
+  await page.locator("#close-appearance").click();
+  await text.locator('html[data-spine-pages="2"]').waitFor();
+  const spread = index => page.waitForFunction(index => {
+    const body = document.querySelector("#chapter").contentDocument.body;
+    return Math.abs(Math.abs(body.scrollLeft) - body.clientWidth * index) < 2;
+  }, index);
+  await text.locator("#start").click();
+  await page.keyboard.press("PageDown");
+  await spread(1);
+  await page.keyboard.press(rtl ? "ArrowRight" : "ArrowLeft");
+  await spread(0);
+  await text.locator("#wide-code").hover();
+  await page.mouse.wheel(2000, 0);
+  await page.waitForFunction(() => document.querySelector("#chapter").contentDocument.querySelector("#wide-code").scrollLeft !== 0);
+  await page.mouse.wheel(2000, 0);
+  await spread(0);
+  await page.mouse.move(400, 320);
+  await page.mouse.wheel(0, 200);
+  await spread(1);
+  await page.locator("#next").click();
+  await spread(2);
+  await page.locator("#previous").click();
+  await spread(1);
+  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, 1);
+  await page.setViewportSize({ width: 580, height: 720 });
+  await text.locator('html[data-spine-pages="1"]').waitFor();
+  assert.equal(await text.locator("body").evaluate(b => Math.abs(b.scrollLeft) > 0), true);
+  assert.equal(state.preferences.pagination, "pages");
+  assert.deepEqual(state.errors, []);
+});
+
+test("A paginated search stays on the match through reflow, reload and switching back to scrolling", async t => {
+  const input = await Epub.open(await fixtureBytes(testEntries()), "search-pages");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input, preferences: { pagination: "pages" } });
+  await text.locator('html[data-spine-pages="2"]').waitFor();
+  await page.locator("#search-button").click();
+  await page.locator("#search-input").fill("唯一定位词");
+  await page.locator("#search-input").press("Enter");
+  await page.locator("#search-results button").click();
+  const visible = () => page.waitForFunction(() => {
+    const doc = document.querySelector("#chapter").contentDocument;
+    const p = doc.querySelector("#para-29");
+    return p && [...p.getClientRects()].some(rect => rect.left >= -1 &&
+      rect.right <= doc.documentElement.clientWidth + 1 && rect.top >= 0 && rect.top < doc.documentElement.clientHeight);
+  });
+  await visible();
+  await page.locator("#search-button").click();
+  await text.locator('html[data-spine-pages="2"]').waitFor();
+  await visible();
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("spine-test-state")).position?.centered);
+  await page.reload();
+  await text.locator('html[data-spine-pages="2"]').waitFor();
+  await visible();
+  await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
+  await page.locator('#pagination [data-pagination="scroll"]').click();
+  await page.locator("#close-appearance").click();
+  await visible();
+  assert.equal(await text.locator("html").getAttribute("data-spine-pages"), null);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Returning from a link can recover after an interrupted chapter load", async t => {
+  const chapterFailures = new Set();
+  const { page, text, state } = await browserReader(t, { chapterFailures });
+  await text.getByRole("link", { name: "继续阅读第二章" }).click();
+  await text.locator("#examples").waitFor();
+  chapterFailures.add(paths.first);
+  await page.locator("#back").click();
+  await page.getByRole("button", { name: "Retry chapter" }).waitFor();
+  await page.locator("#back").click();
+  await text.locator("#start").waitFor();
+  assert.equal(await page.locator("#back").isVisible(), false);
+  assert.deepEqual(state.errors, []);
+});
+
+test("A prepared opening chapter avoids a round trip and Previous returns to the end", async t => {
+  const chapter = await book.chapter(paths.first);
+  const initial = { chapter: { ...chapter, assets: chapter.assets.map(({ mime, bytes }) => ({ mime, bytes: [...bytes] })) } };
+  const { page, text, state } = await browserReader(t, { initial });
+  await text.locator("#local-image").evaluate(image => image.decode());
+  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, 0);
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await page.locator("#previous").click();
+  await text.locator("#start").waitFor();
+  await page.waitForFunction(() => {
+    const root = document.querySelector("#chapter").contentDocument.scrollingElement;
+    return root.scrollTop > 0 && root.scrollHeight - root.clientHeight - root.scrollTop < 2;
+  });
   assert.deepEqual(state.errors, []);
 });

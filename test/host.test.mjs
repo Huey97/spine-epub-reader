@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { compileFunction } from "node:vm";
 import { marked } from "marked";
-import { scanEntries, paths, repeatedSpineEntries, writeFixture } from "./fixtures.mjs";
+import { scanEntries, paths, repeatedSpineEntries, testEntries, writeFixture } from "./fixtures.mjs";
 
 const bundle = new URL("../dist/extension.cjs", import.meta.url);
 const source = await readFile(bundle, "utf8");
@@ -67,6 +67,8 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
         .map(([, link, attribute]) => link ?? attribute)
         .filter((target) => !target.startsWith("#")),
       daisyMedians: [...markdown.matchAll(/(\d+) *(?:–|à) *(\d+) ms/g)].map(([, low, high]) => [low, high]),
+      engineTimes: [...markdown.matchAll(/(\d+[.,]\d) ms/g)].map(([, ms]) => ms.replace(",", ".")),
+      contrast: markdown.match(/\d+(?:[.,]\d+)?∶1/g)?.map(value => value.replace(",", ".")),
       // This table uses whole milliseconds, with locale-specific thousands separators.
       benchmarkRows: benchmark?.split("\n").slice(2)
         .map((row) => row.replace(/(?<=\d)[,.\u00a0\u202f ](?=\d{3}\b)/g, "")),
@@ -75,6 +77,8 @@ test("Localized READMEs keep the complete guide and the same benchmark table", a
   const english = contents(await readme(files.get("en")));
   const { version } = JSON.parse(await readme("package.json"));
   assert.equal(english.daisyMedians.length, 3);
+  assert.equal(english.engineTimes.length, 4);
+  assert.equal(english.contrast.length, 2);
   const spineRows = english.benchmarkRows.filter((row) => row.includes("**Spine "));
   assert.equal(spineRows.length, 1);
   assert.ok(spineRows[0].includes("**Spine " + version + "**"));
@@ -160,8 +164,17 @@ async function readerHost(t, storedBookmarks = [], entries, beforeWrite) {
   t.after(() => { disposePanel(); document.dispose(); });
   const book = await document.load;
   assert.ok(typeof book !== "string");
-  return { receive, messages, book, clipboard, document };
+  return { receive, messages, book, clipboard, document, api };
 }
+
+test("A prepared first chapter can travel with the book exactly once", async t => {
+  const { receive, messages, book } = await readerHost(t);
+  const first = await book.chapter(paths.first);
+  await receive({ type: "ready" });
+  assert.equal(messages.at(-1).initial?.chapter, first);
+  await receive({ type: "ready" });
+  assert.equal(messages.at(-1).initial, undefined);
+});
 
 test("A recreated Webview cannot receive a footnote response from the previous session", async (t) => {
   const { receive, messages, book } = await readerHost(t);
@@ -182,6 +195,21 @@ test("A recreated Webview cannot receive a footnote response from the previous s
   assert.deepEqual(messages.filter(({ type }) => type === "footnote"), [
     { type: "footnote", id: 1, chapter: { path: paths.notes } },
   ]);
+});
+
+test("Chapter limits are reported on navigation only, separately from read errors", async (t) => {
+  const entries = testEntries();
+  entries[paths.first] = Buffer.alloc(3 * 1024 ** 2 + 1);
+  entries[paths.second] = Buffer.from([0x00, 0xf8, 0xfb]);
+  const { receive, messages } = await readerHost(t, [], entries);
+  await receive({ type: "prefetchChapter", path: paths.first, id: 1 });
+  assert.deepEqual(messages, []);
+  await receive({ type: "chapter", path: paths.first, id: 2 });
+  assert.deepEqual(messages.at(-1), { type: "error", code: "chapterLimit", id: 2 });
+  await receive({ type: "chapter", path: paths.second, id: 3 });
+  assert.deepEqual(messages.at(-1), { type: "error", code: "chapter", id: 3 });
+  await receive({ type: "chapter", path: paths.fixed, id: 4 });
+  assert.equal(messages.at(-1).chapter.path, paths.fixed);
 });
 
 test("Prefetch sends one bounded chapter to the current Webview", async (t) => {
@@ -267,6 +295,30 @@ test("Copying bookmarks writes Markdown in reading order with literal excerpts",
   assert.deepEqual(messages.at(-1), { type: "bookmarksCopied", success: true });
   assert.equal(clipboard.length, 1);
   assert.match(clipboard[0], /^# 数据库读本\n\n## .+\n\n- Start of section\. \(10%\)\n- \\\*literal\\\* \\\[link\\\]\(url\) \(80%\)\n\n## .+\n\n- Second chapter \(25%\)\n$/u);
+});
+
+test("Opening bookmarks creates an untitled Markdown editor only on request and reports failures", async (t) => {
+  const { api, receive, messages, clipboard } = await readerHost(t, [
+    { id: "mark", label: "中文 *excerpt*", excerpt: { kind: "text" }, position: { path: paths.first, offset: 0, fraction: 0.2 } },
+  ]);
+  const opened = [], shown = [];
+  api.workspace.openTextDocument = async options => { opened.push(options); return { isUntitled: true }; };
+  api.window.showTextDocument = async (document, options) => { shown.push({ document, options }); };
+  await receive({ type: "ready" });
+  await receive({ type: "copyBookmarks" });
+  assert.deepEqual(opened, []);
+  await receive({ type: "openBookmarks" });
+  assert.equal(clipboard.length, 1);
+  assert.deepEqual(opened, [{ content: clipboard[0], language: "markdown", encoding: "utf8" }]);
+  assert.deepEqual(shown, [{ document: { isUntitled: true }, options: { preview: false } }]);
+  assert.deepEqual(messages.at(-1), { type: "bookmarksOpened", success: true });
+
+  api.window.showTextDocument = async () => { throw new Error("Editor unavailable"); };
+  await receive({ type: "openBookmarks" });
+  assert.deepEqual(messages.at(-1), { type: "bookmarksOpened", success: false });
+  await receive({ type: "removeBookmark", id: "mark" });
+  await receive({ type: "openBookmarks" });
+  assert.equal(opened.length, 2);
 });
 
 test("Saved locations and copied bookmarks distinguish visits to a repeated spine resource", async (t) => {
@@ -427,4 +479,61 @@ test("Failed replacement and unreadable storage both leave the preceding file un
   await receive({ ...save, label: "Third" });
   assert.equal(messages.at(-1).status, "failed");
   assert.equal(await readFile(document.bookmarkFile, "utf8"), "[");
+});
+
+test("Look back reads from the selection, stops at three passages and never leaks later text", async t => {
+  const { book, messages, receive } = await readerHost(t, [], testEntries({
+    extra: Array.from({ length: 126 }, (_, i) => '<p>context ' + i + ' C++</p>').join(""),
+  }));
+  const anchor = (await book.search("context 121 C++")).hits[0];
+  const lookup = { type: "context", id: 42, query: "C++", path: paths.first, block: anchor.block, direction: -1 };
+  await receive(lookup);
+  assert.deepEqual(messages[0].hits.map(h => h.excerpt), ["context 120 C++", "context 119 C++", "context 118 C++"]);
+  assert.deepEqual(messages.at(-1), { type: "contextDone", id: 42, skipped: 0 });
+  await receive({ ...lookup, direction: 1, id: 43 });
+  assert.deepEqual(messages.at(-2).hits.map(h => h.excerpt), ["context 122 C++", "context 123 C++", "context 124 C++"]);
+  const total = messages.length;
+  for (const invalid of [{ query: "a".repeat(121) }, { block: -1 }, { direction: 0 }, { occurrence: 746 }]) {
+    await receive({ ...lookup, ...invalid });
+  }
+  assert.equal(messages.length, total);
+});
+
+test("Dismissing context leaves a simultaneous full book search active and rejects late results", async t => {
+  const { receive, messages, book } = await readerHost(t);
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const read = book.archive.read.bind(book.archive);
+  let waiting = false;
+  t.mock.method(book.archive, "read", async (path, ...args) => {
+    if (path === paths.second && !waiting) {
+      waiting = true;
+      started.resolve();
+      await resume.promise;
+    }
+    return read(path, ...args);
+  });
+  const pending = receive({ type: "context", query: "检查点", path: paths.second, direction: -1, block: 7, id: 1 });
+  try {
+    await started.promise;
+    await receive({ type: "search", query: "唯一定位词", id: 1 });
+    await receive({ type: "cancelContext", id: 1 });
+  } finally {
+    resume.resolve();
+    await pending;
+  }
+  assert.deepEqual(messages.map(m => m.type), ["searchHits", "search"]);
+});
+
+test("Looking back in loose and nested markup respects document order, not block numbers", async t => {
+  const entries = testEntries();
+  entries[paths.first] = '<html><body><section>Beta came first</section><p>Beta is target</p><section>Beta spoiler!</section></body></html>';
+  const { book, messages, receive } = await readerHost(t, [], entries);
+  const [first, middle] = (await book.search("Beta")).hits;
+  const request = { type: "context", id: 3, query: "Beta", direction: -1, path: paths.first };
+  await receive({ ...request, block: first.block });
+  assert.deepEqual(messages.map(m => m.type), ["contextDone"]);
+  await receive({ ...request, id: 4, block: middle.block });
+  assert.deepEqual(messages.at(-2).hits.map(h => h.excerpt), ["Beta came first"]);
+  await receive({ ...request, id: 5, block: middle.block, direction: 1 });
+  assert.deepEqual(messages.at(-2).hits.map(h => h.excerpt), ["Beta spoiler!"]);
 });

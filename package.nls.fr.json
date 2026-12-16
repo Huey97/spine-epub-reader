@@ -1,5 +1,5 @@
 {
-  "extension.description": "Lisez vos EPUB techniques à côté du code. Recherchez un passage, copiez un exemple, enregistrez des extraits et copiez-les en Markdown. Vos retours et contributions sont les bienvenus.",
+  "extension.description": "Lisez un EPUB à côté du code, retrouvez un terme dans les chapitres précédents et revenez au mot choisi. Vos avis et contributions sont les bienvenus.",
   "command.open": "Ouvrir un EPUB…",
   "command.openFile": "Ouvrir avec Spine EPUB Reader",
   "command.openGuide": "Ouvrir le guide"

@@ -271,6 +271,13 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
   const creators = dc("creator").map((node) => ({ name: value(node), direction: metadataDirection(node, packageDirection) }))
     .filter(({ name }) => name).slice(0, 20);
   const language = value(dc("language")[0]) || undefined;
+  const publisher = dc("publisher").map(value).find(Boolean);
+  // EPUB 2 can also record creation and modification dates. Show only a publication or unqualified date.
+  const dates = dc("date").map((node) => ({
+    event: node.getAttributeNS("http://www.idpf.org/2007/opf", "event") || node.getAttribute("event"),
+    text: value(node),
+  })).filter(({ text }) => text);
+  const publicationDate = (dates.find(({ event }) => event === "publication") ?? dates.find(({ event }) => !event))?.text;
   const fixed = children(metadata, "meta").some((node) => node.getAttribute("property") === "rendition:layout" && value(node) === "pre-paginated");
 
   const items = new Map<string, Item>();
@@ -382,7 +389,10 @@ export async function readPackage(archive: Archive, fallbackTitle: string): Prom
       titleDirection: title ? metadataDirection(titleNode, packageDirection) : "auto",
       authors: creators.map(({ name }) => name),
       authorDirections: creators.map(({ direction }) => direction),
-      language, rtl: spine.getAttribute("page-progression-direction") === "rtl", sections, toc,
+      language, publisher, publicationDate,
+      identifier: value(identifierNode) || undefined,
+      epubVersion: opf.getAttribute("version")?.trim().slice(0, 32) || undefined,
+      rtl: spine.getAttribute("page-progression-direction") === "rtl", sections, toc,
       pages: pages.length ? pages : undefined,
     },
     images,

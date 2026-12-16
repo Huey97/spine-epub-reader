@@ -3,6 +3,7 @@ import { anchorSelection, resolveExcerpt } from "./excerpt";
 import type { Illustration } from "./illustrations";
 import { nextImageRequest, ScanPages, scanStyles } from "./scans";
 import { findSearchRanges } from "./search-highlight";
+import { Pages, pageStyles } from "./pages";
 import { translate, type Language } from "./strings";
 import { spaceMixedText } from "./text-spacing";
 
@@ -16,6 +17,8 @@ const excerptHighlight = "spine-excerpt";
 const missingPicture = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#spine-missing";
 const rasterMime = /^image\/(?:png|jpe?g|gif|webp|avif|bmp)$/;
 const artwork = 'svg, svg *, math, math *, [role="img"], [role="img"] *';
+const cjk = ":where(:lang(zh), :lang(ja), :lang(ko))";
+const readingBlocks = ":is(p, li, dd, dt, blockquote):not(:where(pre *, code *, kbd *, samp *, figure *, table *, " + artwork + "))";
 const prose = ':is(body, body :where(p, li, h1, h2, h3, h4, h5, h6, td, th, dd, dt, blockquote, figcaption, ' +
   'a, abbr, b, bdi, bdo, cite, del, dfn, em, i, ins, mark, q, rp, rt, ruby, s, small, span, strong, sub, sup, time, u, var, [lang]))' +
   ':not(:where(pre, code, kbd, samp, pre *, code *, kbd *, samp *, ' + artwork + '))';
@@ -42,6 +45,20 @@ const readerOverrides = `
   :root[data-spine-font="sans"]:not([data-spine-fixed]) ${prose} { font-family: ${sans} !important; }
   :root[data-spine-font="custom"]:not([data-spine-fixed]) ${prose} {
     font-family: var(--spine-custom-font), ${sans} !important;
+  }
+  :root[data-spine-reading] body {
+    font-family: var(--spine-cjk-sans, ${serif}) !important;
+    font-size: 18px !important;
+  }
+  :root[data-spine-reading] :is(body, ${readingBlocks}:not([data-spine-original-type])) {
+    line-height: var(--spine-leading, 1.65) !important;
+    &${cjk} { line-height: var(--spine-leading, var(--spine-cjk-leading, 1.8)) !important; }
+  }
+  @media (max-width: 420px) {
+    :root[data-spine-reading] { --spine-cjk-leading: 1.7; }
+  }
+  :root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
+    line-height: var(--spine-leading) !important;
   }
 }
 `;
@@ -109,17 +126,32 @@ html, body { margin: 0; }
   margin: 0 auto !important;
   padding: clamp(22px, 4.6vw, 54px) clamp(16px, 4.8vw, 54px) clamp(38px, 7vh, 90px) !important;
   width: auto !important;
-  max-width: 78ch !important;
+  max-width: var(--spine-measure, 78ch) !important;
   min-width: 0 !important;
   zoom: var(--spine-zoom, 1);
 }
-:root:not([data-spine-fixed]) body:where(:lang(zh), :lang(ja), :lang(ko)) { max-width: 42ic !important; }
+:root:not([data-spine-fixed]) body${cjk} { max-width: var(--spine-cjk-measure, 42ic) !important; }
+:root[data-spine-measure="narrow"] { --spine-measure: 64ch; --spine-cjk-measure: 34ic; }
+:root[data-spine-measure="wide"] { --spine-measure: 96ch; --spine-cjk-measure: 52ic; }
+:root[data-spine-reading] body {
+  padding: clamp(20px, 4vw, 46px) calc(clamp(12px, 5vw - 9px, 40px) / var(--spine-zoom)) clamp(38px, 7vh, 90px) !important;
+}
 :where(:root:not([data-spine-fixed]) body) { font-family: ${sans}; font-size: 13pt; line-height: ${defaults.spacing}; }
 :where(:root:not([data-spine-fixed]) body) { text-autospace: normal; }
 :where(pre, math, ruby, svg) { text-autospace: no-autospace; }
 [data-spine-script-gap] { display: inline !important; padding-inline-start: .125em !important; }
 :where(:root:not([data-spine-fixed])) :where(p, ul, ol, dl, blockquote, pre, table, figure) { margin-block: 0 1.05em; }
 :where(:root:not([data-spine-fixed])) :where(h1, h2, h3, h4, h5, h6) { line-height: 1.2; margin: 1.25em 0 .55em; text-wrap: balance; }
+/* Let explicit publisher faces, sizes and spacing on special passages outrank these defaults. */
+:where(:root[data-spine-reading] body [lang]${prose}:not(table *, [data-spine-original-type], [data-spine-original-type] *)) {
+  font-family: var(--spine-cjk-sans, ${serif});
+}
+:where(:root[data-spine-reading] p${readingBlocks}:not([data-spine-original-type])) { margin-block-end: .74em; }
+:where(:root[data-spine-reading] :is(pre, table)) { line-height: 1.5; }
+:where(:root[data-spine-reading] :is(h1, h2, h3, h4, h5, h6)) { line-height: 1.35; margin-block: 1.35em .65em; }
+:where(:root[data-spine-reading] h1) { font-size: 1.65em; }
+:where(:root[data-spine-reading] h2) { font-size: 1.35em; }
+:where(:root[data-spine-reading] h3) { font-size: 1.16em; }
 :root:not([data-spine-fixed]) body > :first-child { margin-block-start: 0; }
 @media (max-height: 250px) {
   :root[data-spine-note-preview] body { padding-block: 3px !important; }
@@ -129,7 +161,8 @@ html, body { margin: 0; }
 }
 @media (max-height: 160px) {
   :root[data-spine-note-preview] body > :first-child :is(h1, h2, h3, h4, h5, h6):first-child {
-    font-size: 1.05em;
+    font-size: 1em;
+    margin-block-end: calc(.15em / var(--spine-zoom));
     line-height: 1.1;
   }
 }
@@ -163,17 +196,16 @@ html, body { margin: 0; }
 :where(hr) { border: 0; border-block-start: 1px solid var(--spine-rule); }
 :where(a[href]) { color: var(--spine-link); text-underline-offset: .16em; }
 :where(a[href]:focus-visible, pre:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
-:root[data-spine-spacing]:not([data-spine-fixed]) :is(body, body :where(p, li, td, th, dd, dt, blockquote, figcaption)) {
-  line-height: var(--spine-leading) !important;
-}
 [data-spine-highlight] { outline: 2px solid var(--spine-link); outline-offset: 4px; }
+/* The chapter loses focus while a selection action is open. Preserve the selected word's contrast. */
+::selection { background-color: var(--spine-link); color: var(--spine-paper); }
 ::highlight(${searchHighlight}) { background-color: #f6d66f; color: #241c04; }
 ::highlight(${excerptHighlight}) {
   background-color: color-mix(in srgb, var(--spine-link) 24%, var(--spine-paper));
   color: var(--spine-ink);
 }
 @media (forced-colors: active) {
-  ::highlight(${searchHighlight}), ::highlight(${excerptHighlight}) { background-color: Highlight; color: HighlightText; }
+  ::selection, ::highlight(${searchHighlight}), ::highlight(${excerptHighlight}) { background-color: Highlight; color: HighlightText; }
 }
 [data-spine-note][hidden] { display: none !important; }
 .spine-image-placeholder {
@@ -201,6 +233,7 @@ html, body { margin: 0; }
 [data-spine-inspect]:focus-visible { outline: 2px solid var(--spine-link); outline-offset: 2px; }
 [data-spine-inspect][hidden] { display: none !important; }
 ${scanStyles}
+${pageStyles}
 :root[data-spine-fixed] { overflow: auto !important; }
 :root[data-spine-fixed] body {
   position: relative !important;
@@ -254,7 +287,10 @@ export function isNoteReference(anchor: Element): boolean {
 }
 
 export class Surface {
+  readonly pages: Pages;
+  private rtl = false;
   private readonly doc: Document;
+  private readonly layoutSettled?: Callbacks["scroll"];
   private readonly win: Window & typeof globalThis;
   private readonly sheets: HTMLStyleElement;
   private readonly assets = new Map<number, string>();
@@ -269,16 +305,21 @@ export class Surface {
   private prefs?: Preferences;
   private highlightFallback?: HTMLElement;
   private searchAnchor?: { range: Range; center: number; width: number; height: number };
+  private lineAnchor?: { range: Range; top: number };
   private rectScale = 1;
   private frameWidth = 0;
   private frameHeight = 0;
   private jumpAnchor?: { fragment: string; position: number };
   private horizontalFlow: -1 | 0 | 1 = 0;
   private clampedPosition?: Position;
+  private pageAnchor?: { index: number; position: Position };
+  private originalTypeMarked = false;
   private layoutVersion = 0;
 
   private constructor(private readonly frame: HTMLIFrameElement, private readonly language: Language, calls: Callbacks) {
     this.doc = frame.contentDocument!;
+    this.pages = new Pages(this.doc);
+    this.layoutSettled = calls.scroll;
     this.win = frame.contentWindow as Window & typeof globalThis;
     this.sheets = this.doc.querySelector("#book-styles")!;
     this.inspect = calls.inspect;
@@ -300,10 +341,19 @@ export class Surface {
     if (wheel) this.doc.addEventListener("wheel", (event) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const horizontalWheel = Math.abs(event.deltaX) >= Math.abs(event.deltaY);
-      if (horizontalWheel && !this.horizontalFlow) return;
-      const delta = horizontalWheel ? event.deltaX * this.horizontalFlow : event.deltaY;
+      if (horizontalWheel && !this.horizontalFlow && !this.pages.active) return;
+      const delta = horizontalWheel ? event.deltaX * (this.horizontalFlow || (this.rtl ? -1 : 1)) : event.deltaY;
       if (!delta) return;
       const direction = delta < 0 ? -1 : 1;
+      if (this.pages.active) {
+        if (horizontalWheel && (event.target as Element).closest?.("pre,table,[data-spine-table-scroll]")) return;
+        if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && Math.abs(delta) < 2) return;
+        if (!this.hasSelection() && !this.canScrollInside(event.target, direction, horizontalWheel)) {
+          wheel(direction, true);
+          event.preventDefault();
+        }
+        return;
+      }
       const nested = this.horizontalFlow && !horizontalWheel && this.canScrollInside(event.target, direction, false);
       if (wheel(direction, !nested && this.canTurnAtEdge(event.target, direction))) {
         event.preventDefault();
@@ -316,7 +366,8 @@ export class Surface {
     }, { passive: false });
     this.doc.addEventListener("toggle", (event) => {
       if ((event.target as Element).localName === "details" && this.chapter) {
-        this.refreshMarkers();
+        if (this.pages.active) this.preserveLayout(() => this.resize(), this.capture());
+        else this.refreshMarkers();
         calls.scroll?.();
       }
     }, true);
@@ -376,6 +427,7 @@ export class Surface {
   }
 
   private releaseAssets(): void {
+    this.lineAnchor = undefined;
     this.cancelDeferred();
     this.scans?.dispose();
     this.scans = undefined;
@@ -389,8 +441,9 @@ export class Surface {
   }
 
   clear(): void {
+    this.pages.reset();
     this.layoutVersion++;
-    this.clearSearchHighlight();
+    this.clearSearchHighlight(true);
     this.releaseAssets();
     this.blocks.clear();
     this.markers = [];
@@ -401,9 +454,13 @@ export class Surface {
     this.sheets.textContent = "";
   }
 
-  show(chapter: Chapter, prefs: Preferences, language: string | undefined, destination: Destination): boolean {
+  show(chapter: Chapter, prefs: Preferences, language: string | undefined, destination: Destination, rtl = false): boolean {
+    this.pages.reset();
+    this.rtl = rtl;
     this.chapter = chapter;
+    this.originalTypeMarked = false;
     this.releaseAssets();
+    this.doc.documentElement.removeAttribute("data-spine-reading");
     setContext(this.doc.documentElement, chapter.html, language);
     setContext(this.doc.body, chapter.body);
     const template = this.doc.createElement("template");
@@ -456,7 +513,7 @@ export class Surface {
     this.frame.hidden = false;
     this.apply(prefs);
     const shown = this.jump(destination);
-    if (!this.scans && shown && (destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined)) {
+    if (!this.scans && shown && (this.pages.active || destination.fragment || destination.position?.block !== undefined || destination.position?.fraction || destination.hit !== undefined)) {
       const version = this.layoutVersion;
       const initial = this.scrollPosition;
       const visibleFonts = this.doc.fonts.ready.catch(() => undefined);
@@ -464,8 +521,13 @@ export class Surface {
       const settle = Promise.all([visibleFonts, ...images]);
       const timeout = new Promise((resolve) => setTimeout(resolve, 800));
       void Promise.race([settle, timeout]).then(() => {
-        if (this.layoutVersion === version && (Math.abs(this.scrollPosition - initial) < 2 ||
-            (this.clampedPosition && this.maxScroll - this.scrollPosition <= 1))) this.jump(destination);
+        if (this.layoutVersion !== version) return;
+        const unchanged = Math.abs(this.scrollPosition - initial) < 2 ||
+          (this.clampedPosition && this.maxScroll - this.scrollPosition <= 1);
+        const paging = this.pages.active;
+        if (paging) this.preserveLayout(() => this.resize(), this.capture());
+        if (unchanged) this.jump(destination);
+        if (paging) this.layoutSettled?.();
       });
     }
     return shown;
@@ -556,21 +618,31 @@ export class Surface {
       return release();
     }
     const language = button.closest("[lang]")?.getAttribute("lang") ?? "";
+    const caption = this.captionFor(button);
     this.inspect({ url: image.src, width: image.naturalWidth, height: image.naturalHeight, alt,
-      caption: alt, language, captionLanguage: language, release }, button);
+      caption: caption?.textContent?.trim() || alt, language,
+      captionLanguage: caption?.closest("[lang]")?.getAttribute("lang") ?? language, release }, button);
+  }
+
+  private captionFor(placement: Element): Element | null {
+    const wrapper = placement.parentElement;
+    const sibling = placement.nextElementSibling;
+    return placement.closest("figure")?.querySelector(":scope > figcaption") ??
+      (wrapper?.matches("div, section") && sibling?.matches(".caption, .figcaption, .image-caption, .figure-caption, [role=caption]")
+        ? sibling : null);
   }
 
   private watchIllustration(image: HTMLImageElement, inspect: NonNullable<Callbacks["inspect"]>): void {
     const media = image.parentElement?.tagName === "PICTURE" ? image.parentElement : image;
     const placement = media.closest("a") ?? media;
     const figure = image.closest("figure");
-    const captionNode = figure?.querySelector(":scope > figcaption");
+    const captionNode = this.captionFor(placement);
     const caption = captionNode?.textContent?.trim() ?? "";
     const alt = image.alt.trim();
     if (image.matches('[aria-hidden="true"], [role="presentation"], [role="none"]')) return;
     if (image.getAttribute("alt") === "" && !caption) return;
     const container = placement.closest("p, div, li, dd, dt, td, th, blockquote");
-    if (!figure && placement.parentElement !== this.doc.body && container?.textContent?.trim()) return;
+    if (!figure && !caption && placement.parentElement !== this.doc.body && container?.textContent?.trim()) return;
 
     const button = this.doc.createElement("button");
     const label = translate("enlargeImage", this.language);
@@ -602,8 +674,17 @@ export class Surface {
     update();
   }
 
+  get vertical(): boolean { return this.horizontalFlow !== 0; }
+
+  zoomTo(size: number): void {
+    if (!this.prefs) return;
+    this.prefs = { ...this.prefs, size };
+    this.resize();
+  }
+
   apply(prefs: Preferences): void {
     if (!this.chapter) return;
+    this.pages.reset();
     this.prefs = prefs;
     const root = this.doc.documentElement;
     const outer = getComputedStyle(document.body);
@@ -613,7 +694,7 @@ export class Surface {
     const highContrastDark = hostTheme.contains("vscode-high-contrast") && !highContrastLight;
     const highContrast = prefs.theme === "auto" && (highContrastDark || highContrastLight);
     const dark = prefs.theme === "dark" || (prefs.theme === "auto" && (hostTheme.contains("vscode-dark") || highContrastDark));
-    const contrast = prefs.theme !== "auto" || dark || highContrast;
+    const contrast = prefs.font === "reading" || prefs.theme !== "auto" || dark || highContrast;
     const useBookStyles = Boolean(fixed || prefs.publisherStyles);
     root.removeAttribute("style");
     this.doc.body.removeAttribute("style");
@@ -627,7 +708,7 @@ export class Surface {
     if (prefs.font === "custom" && prefs.customFont && !fixed) {
       root.style.setProperty("--spine-custom-font", `"${prefs.customFont.replace(/["\\]/g, "\\$&")}"`);
     }
-    const customSpacing = prefs.spacing !== defaults.spacing;
+    const customSpacing = prefs.font !== "reading" && !prefs.spacingAuto;
     root.toggleAttribute("data-spine-spacing", customSpacing);
 
     for (const element of [root, this.doc.body, ...this.doc.querySelectorAll<HTMLElement>(`[data-spine-style], [data-spine-revealed], [${adjustedOpacity}]`)]) {
@@ -646,8 +727,12 @@ export class Surface {
         if (element.style.background && !element.style.backgroundImage) element.style.removeProperty("background");
       }
       if (!fixed && element.namespaceURI === htmlNamespace) {
-        if (prefs.font !== "book" && element.matches(prose)) element.style.removeProperty("font-family");
+        if (prefs.font !== "book" && prefs.font !== "reading" && element.matches(prose)) element.style.removeProperty("font-family");
         if (customSpacing) element.style.removeProperty("line-height");
+        else if (!prefs.spacingAuto && element.style.getPropertyPriority("line-height") && element.matches("body, " + readingBlocks)) {
+          // Let the reading layer override an inline !important but keep its value on protected passages.
+          element.style.setProperty("line-height", element.style.lineHeight);
+        }
       }
       if (element.hasAttribute("data-spine-revealed")) element.style.setProperty("display", "block", "important");
     }
@@ -658,9 +743,30 @@ export class Surface {
       root.style.setProperty("--spine-" + name, outer.getPropertyValue(value).trim());
     }
     root.style.setProperty("--spine-scheme", dark ? "dark" : "light");
-    root.style.setProperty("--spine-leading", String(prefs.spacing));
+    if (!prefs.spacingAuto) root.style.setProperty("--spine-leading", String(prefs.spacing));
+    if (!useBookStyles && this.originalTypeMarked) {
+      for (const block of this.doc.querySelectorAll("[data-spine-original-type]")) block.removeAttribute("data-spine-original-type");
+      this.originalTypeMarked = false;
+    }
     if (highContrast && prefs.publisherStyles && !fixed) this.restoreTextOpacity();
     this.resize();
+  }
+
+  private markOriginalType(): void {
+    // Some books use a class of ordinary paragraphs for thousands of lines of code.
+    // Read the publisher's computed styles once, then batch the writes to avoid forced layouts.
+    const preserved = [];
+    const bodySize = parseFloat(this.win.getComputedStyle(this.doc.body).fontSize);
+    for (const block of this.doc.querySelectorAll(readingBlocks)) {
+      const style = this.win.getComputedStyle(block);
+      const size = parseFloat(style.fontSize);
+      // Source listings sometimes omit the font declaration but use smaller, tightly spaced rows.
+      const compact = size < bodySize * .9 && parseFloat(style.lineHeight) <= size * 1.2;
+      if (style.writingMode !== "horizontal-tb" || style.whiteSpace.startsWith("pre") ||
+          compact || /\b(?:monospace|courier|consolas|menlo|monaco|mono)\b/i.test(style.fontFamily)) preserved.push(block);
+    }
+    for (const block of preserved) block.setAttribute("data-spine-original-type", "");
+    this.originalTypeMarked = true;
   }
 
   private restoreTextOpacity(): void {
@@ -710,7 +816,7 @@ export class Surface {
     for (const element of this.scans?.buttons ?? this.blocks.values()) {
       // Sticky and fixed passages need not stay in scroll order as the reader moves.
       if (!movesWithReading(element)) continue;
-      const rect = element.getBoundingClientRect();
+      const rect = this.firstFragment(element);
       if (this.blockSize(rect) > 0) visible.push({ element, start: this.blockStart(rect) });
     }
     // Publisher styles can change visual order. Measure once and keep scroll capture logarithmic.
@@ -745,6 +851,17 @@ export class Surface {
     const rootMode = this.win.getComputedStyle(root).writingMode;
     const mode = rootMode === "horizontal-tb" ? this.win.getComputedStyle(this.doc.body).writingMode : rootMode;
     this.horizontalFlow = viewport || mode === "horizontal-tb" ? 0 : mode.endsWith("-rl") ? -1 : 1;
+    const horizontal = !viewport && !this.scans && !this.horizontalFlow;
+    const reading = horizontal && this.prefs.font === "reading";
+    if (reading && this.prefs.publisherStyles && !this.originalTypeMarked) {
+      root.removeAttribute("data-spine-reading");
+      this.markOriginalType();
+    }
+    root.toggleAttribute("data-spine-reading", reading);
+    root.toggleAttribute("data-spine-spacing", !reading && !this.prefs.spacingAuto);
+    if (horizontal) root.setAttribute("data-spine-measure", this.prefs.measure);
+    else root.removeAttribute("data-spine-measure");
+    this.pages.configure(horizontal && this.prefs.pagination === "pages" && this.frame.id === "chapter", zoom, this.rectScale, this.rtl);
     const last = this.scans?.buttons.at(-1);
     if (last) {
       // Even a short page at the end of a tall split can be aligned to the top.
@@ -754,7 +871,8 @@ export class Surface {
     this.refreshMarkers();
   }
 
-  clearSearchHighlight(): void {
+  clearSearchHighlight(includeExcerpt = false): void {
+    if (!includeExcerpt && this.win.CSS.highlights?.has(excerptHighlight)) return;
     this.searchAnchor = undefined;
     const cleared = this.win.CSS.highlights?.delete(searchHighlight);
     const excerptCleared = this.win.CSS.highlights?.delete(excerptHighlight);
@@ -764,11 +882,13 @@ export class Surface {
   }
 
   jump(destination: Destination): boolean {
+    this.pageAnchor = undefined;
     this.cancelDeferred();
     this.layoutVersion++;
+    this.lineAnchor = undefined;
     this.jumpAnchor = undefined;
     this.clampedPosition = undefined;
-    this.clearSearchHighlight();
+    this.clearSearchHighlight(true);
     if (destination.hit) {
       const target = this.blocks.get(destination.hit.block);
       if (!target) return false;
@@ -789,12 +909,12 @@ export class Surface {
       if (!target.getClientRects().length || this.win.getComputedStyle(target).visibility !== "visible") return false;
       this.highlightFallback = target;
       target.setAttribute("data-spine-highlight", "");
-      target.scrollIntoView({ block: "center" });
+      this.revealLocation(target, "center");
     } else if (destination.fragment) {
       const target = this.doc.getElementById(destination.fragment);
       if (target) {
         this.reveal(target);
-        target.scrollIntoView({ block: "start" });
+        this.revealLocation(target, "start");
         if (target.getClientRects().length) this.jumpAnchor = { fragment: destination.fragment, position: this.scrollPosition };
       } else this.scrollAlongFlow(0, true);
     } else if (destination.position) {
@@ -818,6 +938,15 @@ export class Surface {
     return Array.from(range.getClientRects()).find((box) => box.width > 0 && box.height > 0);
   }
 
+  private firstFragment(element: Element): DOMRect {
+    return this.pages.active && element.getClientRects()[0] || element.getBoundingClientRect();
+  }
+
+  private revealLocation(element: Element, block: ScrollLogicalPosition): void {
+    if (this.pages.active) this.pages.go(this.pages.position + this.pages.start(this.firstFragment(element)));
+    else element.scrollIntoView({ block });
+  }
+
   private centerMatch(range: Range): boolean {
     let rect = this.matchRect(range);
     if (!rect) return false;
@@ -832,17 +961,58 @@ export class Surface {
         rect = this.matchRect(range) ?? rect;
       }
     }
-    const center = this.scrollPosition + this.blockStart(rect) + this.blockSize(rect) / 2;
-    this.scrollAlongFlow(center - this.readingViewport / 2);
+    const start = this.pages.active
+      ? this.pages.start(rect, range.startContainer.parentElement?.closest(scrollContainers) ?? undefined)
+      : this.blockStart(rect);
+    const center = this.scrollPosition + start + this.blockSize(rect) / 2;
+    this.scrollAlongFlow(this.pages.active ? this.scrollPosition + start : center - this.readingViewport / 2);
     this.searchAnchor = { range, center: center - this.scrollPosition, width: this.frame.clientWidth, height: this.frame.clientHeight };
     return true;
   }
 
+  private visibleLine(position?: Position): typeof this.lineAnchor {
+    if (position?.block === undefined || this.layoutPending || this.searchAnchor || this.clampedPosition ||
+        this.chapter?.viewport || this.horizontalFlow || this.readingScroller !== this.doc.documentElement) return;
+    const block = this.blocks.get(position.block);
+    if (!block?.matches("p, li, dd, blockquote")) return;
+    const bounds = block.getBoundingClientRect();
+    if (this.blockSize(bounds) < this.readingViewport || this.blockStart(bounds) > 0) return;
+    // Reuse the same glyph across slider events. Picking the next line's first word after
+    // every rewrap can accumulate substantial drift in paragraphs spanning several screens.
+    if (this.lineAnchor && block.contains(this.lineAnchor.range.startContainer)) {
+      const rect = this.matchRect(this.lineAnchor.range);
+      if (rect && Math.abs(this.blockStart(rect) - this.lineAnchor.top) < 2) return this.lineAnchor;
+    }
+    const rtl = this.win.getComputedStyle(block).direction === "rtl";
+    const x = (rtl ? bounds.right - 2 : bounds.left + 2) * this.rectScale;
+    const caret = this.doc.caretPositionFromPoint(x, 12);
+    if (!caret || caret.offsetNode.nodeType !== Node.TEXT_NODE || !block.contains(caret.offsetNode)) return;
+    const node = caret.offsetNode as Text;
+    if (caret.offset >= node.length) return;
+    const range = this.doc.createRange();
+    range.setStart(node, caret.offset);
+    range.setEnd(node, caret.offset + 1);
+    const rect = this.matchRect(range);
+    if (rect && Math.abs(this.blockStart(rect) - 12) <= this.blockSize(rect)) return { range, top: this.blockStart(rect) };
+  }
+
   preserveLayout(change: () => void, position?: Position): void {
+    this.lineAnchor = this.visibleLine(position);
     change();
     if (!position) return;
     if (this.searchAnchor && this.centerMatch(this.searchAnchor.range)) return;
     this.searchAnchor = undefined;
+    if (this.lineAnchor && !this.horizontalFlow) {
+      const rect = this.matchRect(this.lineAnchor.range);
+      if (rect) {
+        const target = this.scrollPosition + this.blockStart(rect);
+        if (this.pages.active) {
+          this.pages.go(target);
+          this.pageAnchor = { index: this.pages.index, position };
+        } else this.scrollAlongFlow(target - this.lineAnchor.top);
+        return;
+      }
+    }
     this.restore(position);
   }
 
@@ -861,7 +1031,7 @@ export class Surface {
       if (!fragment) continue;
       const anchor = this.doc.getElementById(fragment);
       if (!anchor?.getClientRects().length) continue;
-      const start = this.blockStart(anchor.getBoundingClientRect());
+      const start = this.blockStart(this.firstFragment(anchor));
       if (start <= boundary && start > closestStart) {
         closest = index;
         closestStart = start;
@@ -887,10 +1057,25 @@ export class Surface {
         changed = true;
       }
     }
-    if (changed) this.refreshMarkers();
+    if (changed) {
+      if (this.pages.active) this.resize();
+      else this.refreshMarkers();
+    }
   }
 
   get textScale(): number { return this.rectScale; }
+
+  selectionBounds(range: Range): DOMRect {
+    const bounds = range.getBoundingClientRect();
+    if (this.pages.active && this.pages.columns === 2 && bounds.width * this.rectScale > this.frame.clientWidth / 2) {
+      // A selection that wraps to the second column spans the entire page in
+      // CSSOM. Anchor controls to the first visible line instead.
+      const first = Array.from(range.getClientRects()).find(rect =>
+        rect.width && rect.height && rect.right > 0 && rect.left * this.rectScale < this.frame.clientWidth);
+      if (first) return first;
+    }
+    return bounds;
+  }
 
   selectedPassage(range: Range, label: string): Required<Omit<Bookmark, "id">> | undefined {
     const position = this.capture();
@@ -898,9 +1083,9 @@ export class Surface {
     const { first, excerpt } = anchorSelection(range);
     const rect = this.matchRect(range);
     if (first && rect) {
-      const bounds = first.getBoundingClientRect();
+      const bounds = this.firstFragment(first);
       const start = this.blockStart(rect);
-      const size = this.blockSize(bounds);
+      const size = this.pages.active ? this.pages.size(first) : this.blockSize(bounds);
       position.block = Number(first.dataset.spineBlock);
       position.offset = size ? Math.max(0, Math.min(1, (start - this.blockStart(bounds)) / size)) : 0;
       position.fraction = this.maxScroll ? Math.max(0, Math.min(1, (this.scrollPosition + start - 12) / this.maxScroll)) : 0;
@@ -921,6 +1106,7 @@ export class Surface {
   }
 
   private get readingScroller(): HTMLElement {
+    if (this.pages.active) return this.doc.body;
     const root = this.doc.documentElement;
     if (this.chapter?.viewport) return root;
     const body = this.doc.body;
@@ -945,23 +1131,27 @@ export class Surface {
   }
 
   get scrollPosition(): number {
+    if (this.pages.active) return this.pages.position;
     const scrolling = this.readingScroller;
     const offset = this.horizontalFlow ? this.horizontalFlow * scrolling.scrollLeft : scrolling.scrollTop;
     return offset * this.scrollScale(scrolling);
   }
 
   private get readingViewport(): number {
+    if (this.pages.active) return this.pages.viewport;
     const scrolling = this.readingScroller;
     const extent = this.horizontalFlow ? scrolling.clientWidth : scrolling.clientHeight;
     return extent * this.scrollScale(scrolling);
   }
 
   private get maxScroll(): number {
+    if (this.pages.active) return this.pages.max;
     const scrolling = this.readingScroller;
     return Math.max(0, this.scrollExtent(scrolling, Boolean(this.horizontalFlow))) * this.scrollScale(scrolling);
   }
 
   private blockStart(rect: DOMRect): number {
+    if (this.pages.active) return this.pages.start(rect);
     const scrolling = this.readingScroller;
     if (scrolling === this.doc.body) {
       const port = scrolling.getBoundingClientRect();
@@ -980,6 +1170,7 @@ export class Surface {
   }
 
   private scrollAlongFlow(position: number, resetInline = false): void {
+    if (this.pages.active) return this.pages.go(position);
     const scrolling = this.readingScroller;
     const offset = Math.max(0, position) / this.scrollScale(scrolling);
     scrolling.scrollTo(this.horizontalFlow
@@ -1001,8 +1192,9 @@ export class Surface {
   }
 
   scrollVerticalText(target: EventTarget | null, direction: -1 | 1, toEdge = false): boolean {
-    if (!this.horizontalFlow || this.hasSelection() ||
+    if ((!this.horizontalFlow && !this.pages.active) || this.hasSelection() ||
         this.canScrollInside(target, direction) || this.canScrollInside(target, direction, false)) return false;
+    if (this.pages.active && !toEdge) return this.pages.turn(direction);
     const position = toEdge ? (direction < 0 ? 0 : this.maxScroll) :
       this.scrollPosition + direction * this.readingViewport * .9;
     this.scrollAlongFlow(position);
@@ -1026,7 +1218,7 @@ export class Surface {
       const reversed = horizontal && (style.writingMode.endsWith("-rl") ||
         (style.writingMode === "horizontal-tb" && style.direction === "rtl"));
       const offset = horizontal ? Math.abs(element.scrollLeft) : element.scrollTop;
-      const forward = direction * (horizontal ? this.horizontalFlow : 1) * (reversed ? -1 : 1) > 0;
+      const forward = direction * (horizontal ? this.horizontalFlow || (this.rtl ? -1 : 1) : 1) * (reversed ? -1 : 1) > 0;
       const distance = forward ? extent - offset : offset;
       if (distance > 2 || (horizontal ? style.overscrollBehaviorX : style.overscrollBehaviorY) !== "auto") return true;
     }
@@ -1038,7 +1230,7 @@ export class Surface {
     let high = this.markers.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (this.blockStart(this.markers[middle]!.getBoundingClientRect()) <= boundary) low = middle + 1;
+      if (this.blockStart(this.firstFragment(this.markers[middle]!)) <= boundary) low = middle + 1;
       else high = middle;
     }
     return Math.max(0, low - 1);
@@ -1053,16 +1245,42 @@ export class Surface {
     return { path: this.chapter!.path, block: Number(page.dataset.spineBlock), offset: 0, fraction: 0 };
   }
 
-  capture(): Position | undefined {
+  capture(resuming = false): Position | undefined {
     if (!this.chapter || this.frame.hidden) return;
     const current = this.scrollPosition;
     const max = this.maxScroll;
+    // A page can start many paragraphs before a restored passage. Keep that
+    // passage for changes in width or mode until the reader turns the page.
+    if (this.pageAnchor) {
+      if (this.pages.active && this.pages.index === this.pageAnchor.index) return { ...this.pageAnchor.position };
+      this.pageAnchor = undefined;
+    }
     if (this.clampedPosition && max - current <= 1) return { ...this.clampedPosition };
     this.clampedPosition = undefined;
     const fraction = max > 0 ? Math.min(1, Math.max(0, current / max)) : 1;
-    const marker = this.markers[this.markerIndex(this.scans ? 13 : 12)];
-    const rect = marker?.getBoundingClientRect();
-    const size = rect ? this.blockSize(rect) : 0;
+    // On reopen the search sidebar may be gone. Anchor the match itself, not the
+    // unrelated line that happened to sit at the top of the narrower column.
+    if (resuming && this.searchAnchor) {
+      const { range } = this.searchAnchor;
+      const block = range.startContainer.parentElement?.closest<HTMLElement>("[data-spine-block]");
+      const word = this.matchRect(range);
+      if (block && word) {
+        const box = this.firstFragment(block);
+        const size = this.pages.active ? this.pages.size(block) : this.blockSize(box);
+        const distance = this.blockStart(word) + this.blockSize(word) / 2 - this.blockStart(box);
+        if (size > 0) return {
+          path: this.chapter.path, block: Number(block.dataset.spineBlock), centered: true, fraction,
+          offset: Math.max(0, Math.min(1, distance / size)),
+        };
+      }
+    }
+    const index = this.markerIndex(this.scans ? 13 : 12);
+    let marker = this.markers[index];
+    if (this.pages.active && marker && this.pages.start(this.firstFragment(marker)) + this.pages.size(marker) <= 0) {
+      marker = this.markers[index + 1];
+    }
+    const rect = marker && this.firstFragment(marker);
+    const size = marker && this.pages.active ? this.pages.size(marker) : rect ? this.blockSize(rect) : 0;
     const offset = rect && size > 0 ? Math.max(0, Math.min(1, (12 - this.blockStart(rect)) / size)) : 0;
     return {
       path: this.chapter.path,
@@ -1076,14 +1294,16 @@ export class Surface {
     if (saved.path !== this.chapter?.path) return;
     const marker = saved.block === undefined ? undefined : this.blocks.get(saved.block);
     if (marker) this.reveal(marker);
-    const rect = marker?.getBoundingClientRect();
-    const size = rect ? this.blockSize(rect) : 0;
+    const rect = marker && this.firstFragment(marker);
+    const size = marker && this.pages.active ? this.pages.size(marker) : rect ? this.blockSize(rect) : 0;
+    const align = this.pages.active ? 0 : saved.centered ? this.readingViewport / 2 : 12;
     const target = rect && size > 0
-      ? this.scrollPosition + this.blockStart(rect) + saved.offset * size - 12
+      ? this.scrollPosition + this.blockStart(rect) + saved.offset * size - align
       : this.maxScroll * saved.fraction;
     this.scrollAlongFlow(target, true);
+    this.pageAnchor = this.pages.active && marker ? { index: this.pages.index, position: saved } : undefined;
     // Keep the passage when the viewport reaches the chapter end before the anchor reaches the start.
-    this.clampedPosition = size && target - this.scrollPosition > 1 ? saved : undefined;
+    this.clampedPosition = !this.pages.active && size && target - this.scrollPosition > 1 ? saved : undefined;
   }
 
   progress(): number {

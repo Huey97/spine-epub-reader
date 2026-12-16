@@ -1,11 +1,13 @@
 import { maxBlockCopy, validExcerpt, type FromReader } from "../model";
 import type { Label } from "./strings";
 import type { Surface } from "./surface";
+import type { Origin } from "./context";
 
 /** A single reader-owned palette, outside publisher markup, search text and tab order. */
 export class TextActions {
   private readonly tray = document.getElementById("text-actions")!;
   private readonly save = document.getElementById("save-excerpt")!;
+  private readonly lookup = document.getElementById("look-back")!;
   private readonly markdown = document.getElementById("copy-markdown")!;
   private readonly copy = document.getElementById("copy-block")!;
   private readonly status = document.getElementById("text-status")!;
@@ -18,7 +20,8 @@ export class TextActions {
   private paint = 0;
 
   constructor(private readonly frame: HTMLIFrameElement, private readonly surface: Surface,
-    private readonly t: (label: Label) => string, private readonly send: (message: FromReader) => void) {
+    private readonly t: (label: Label) => string, private readonly send: (message: FromReader) => void,
+    lookBack: (origin: Origin, anchor: Range) => void) {
     const doc = this.doc = frame.contentDocument!;
     document.addEventListener("pointerdown", event => {
       if (!this.tray.contains(event.target as Node)) this.close();
@@ -30,7 +33,8 @@ export class TextActions {
     this.tray.addEventListener("pointerleave", () => this.leave());
     this.tray.addEventListener("focusout", () => this.leave());
     this.tray.addEventListener("keydown", event => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" && !(event.key === "Tab" && event.shiftKey && event.target === this.save)) return;
+      event.preventDefault();
       event.stopPropagation();
       this.frame.focus({ preventScroll: true });
       this.close();
@@ -38,6 +42,18 @@ export class TextActions {
     this.copy.addEventListener("click", event => { if (event.isTrusted) this.copyBlock(); });
     this.markdown.addEventListener("click", event => { if (event.isTrusted) this.act("copyExcerpt"); });
     this.save.addEventListener("click", event => { if (event.isTrusted) this.act("saveBookmark"); });
+    this.lookup.addEventListener("click", event => {
+      if (!event.isTrusted || !this.range || !this.enabled() || this.lookup.hidden) return;
+      const label = doc.getSelection()?.toString();
+      if (!label?.trim() || label.length > 120) return this.close();
+      const anchor = this.range;
+      const passage = surface.selectedPassage(anchor, label);
+      this.close();
+      const range = passage?.excerpt.range;
+      if (passage && range && range.endBlock === passage.position.block) {
+        lookBack({ position: passage.position, excerpt: { range, label } }, anchor);
+      }
+    });
 
     doc.addEventListener("selectionchange", () => {
       if (this.block && !surface.hasSelection()) return;
@@ -123,11 +139,16 @@ export class TextActions {
     this.tray.hidden = false;
     this.copy.hidden = !this.block;
     this.save.hidden = this.markdown.hidden = !this.range;
+    const block = (node: Node) => (node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement)
+      ?.closest("[data-spine-block]");
+    const start = this.range && block(this.range.startContainer);
+    const label = start && this.doc.getSelection()?.toString();
+    this.lookup.hidden = !this.range || !label?.trim() || label.length > 120 || start !== block(this.range.endContainer);
     this.place();
   }
 
   private place(): void {
-    const rect = (this.range ?? this.block)?.getBoundingClientRect();
+    const rect = this.range ? this.surface.selectionBounds(this.range) : this.block?.getBoundingClientRect();
     if (!rect) return;
     const scale = this.surface.textScale;
     const width = Math.min(this.frame.clientWidth, this.doc.documentElement.clientWidth);
@@ -161,12 +182,13 @@ export class TextActions {
     if (!validExcerpt(label)) return this.finish(this.request, "excerptLimit");
     const passage = this.surface.selectedPassage(this.range, label);
     if (passage) this.send({ type, ...passage, id: ++this.request });
+    else this.finish(this.request, type === "copyExcerpt" ? "copyFailed" : "bookmarkFailed");
   }
 
   finish(id: number, result: Label): void {
     if (this.request !== id || this.tray.hidden) return;
     clearTimeout(this.timer);
-    this.copy.hidden = this.markdown.hidden = this.save.hidden = true;
+    this.lookup.hidden = this.copy.hidden = this.markdown.hidden = this.save.hidden = true;
     this.status.textContent = this.t(result);
     this.place();
     this.timer = window.setTimeout(() => this.close(), 1700);

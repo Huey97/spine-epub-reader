@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Epub, externalReference, maxBufferedFileSize, resolveReference } from "../dist/test/epub/index.mjs";
+import { defaults, preferences, searchPrefix } from "../dist/test/model.mjs";
 import { scanEntries, fixtureBytes, illustration, paths, repeatedSpineEntries, testEntries, writeFixture, xhtml } from "./fixtures.mjs";
 
 async function open(t, options) {
@@ -14,15 +15,56 @@ async function open(t, options) {
   return epub;
 }
 
+test("Reading defaults retain previous font choices, publisher styles and explicit leading", () => {
+  assert.deepEqual(preferences(undefined), {
+    theme: "auto", font: "reading", size: 100, spacing: 1.6, spacingAuto: true, measure: "balanced", pagination: "scroll", publisherStyles: true,
+  });
+  assert.deepEqual(preferences({ font: "invalid", measure: "invalid", pagination: "invalid", spacing: NaN, spacingAuto: "no" }), defaults);
+  for (const font of ["book", "sans", "serif", "custom"]) {
+    const saved = { font, theme: "sepia", size: 115, spacing: 1.6, customFont: "Georgia", publisherStyles: false };
+    assert.deepEqual(preferences(saved), { ...saved, spacingAuto: true, measure: "balanced", pagination: "scroll" });
+  }
+  assert.equal(preferences({ pagination: "pages" }).pagination, "pages");
+  assert.equal(preferences({ font: "book" }).spacingAuto, true);
+  assert.equal(preferences({ spacing: 1.85 }).spacingAuto, false);
+  for (const [spacing, spacingAuto, measure] of [[1.6, false, "wide"], [1.85, true, "narrow"]]) {
+    const saved = { ...defaults, spacing, spacingAuto, measure };
+    assert.deepEqual(preferences(saved), saved);
+  }
+});
+
 test("EPUB 3 loads metadata, spine order, auxiliary chapters and nested TOC", async (t) => {
   const book = await open(t);
   assert.equal(book.info.title, "数据库读本");
   assert.equal(book.info.language, "zh-CN");
+  assert.equal(book.info.epubVersion, "3.0");
+  assert.equal(book.info.publisher, undefined);
+  assert.equal(book.info.publicationDate, undefined);
   assert.deepEqual(book.info.authors, ["Spine Test Library"]);
   assert.deepEqual(book.info.sections.map((section) => section.path), Object.values(paths));
   assert.equal(book.info.sections.at(-1).linear, false);
   assert.deepEqual(book.info.toc[0].children[0].target, { path: paths.first, fragment: "para-18" });
   assert.equal(book.info.toc[1].target.path, paths.second);
+});
+
+test("Book details use the package identifier and publication date, omitting empty or unrelated metadata", async (t) => {
+  const entries = testEntries({ epub2: true });
+  entries["OPS/book.opf"] = entries["OPS/book.opf"]
+    .replace("<metadata ", '<metadata xmlns:opf="http://www.idpf.org/2007/opf" ')
+    .replace("<dc:title>", '<dc:identifier id="other">Other ID</dc:identifier><dc:title>')
+    .replace("</metadata>", '<dc:publisher>  </dc:publisher><dc:publisher>  دار  النشر &amp; Co. </dc:publisher>' +
+      '<dc:date opf:event="creation">1998</dc:date><dc:date opf:event="publication">2001-06</dc:date></metadata>');
+  const book = await Epub.open(await fixtureBytes(entries), "details");
+  t.after(() => book.dispose());
+  assert.equal(book.info.identifier, "urn:uuid:cadb1772-2467-48c3-924d-ad712887116c");
+  assert.equal(book.info.publisher, "دار النشر & Co.");
+  assert.equal(book.info.publicationDate, "2001-06");
+  assert.equal(book.info.epubVersion, "2.0");
+
+  entries["OPS/book.opf"] = entries["OPS/book.opf"].replace('opf:event="publication"', 'opf:event="modification"');
+  const undated = await Epub.open(await fixtureBytes(entries), "undated");
+  t.after(() => undated.dispose());
+  assert.equal(undated.info.publicationDate, undefined);
 });
 
 test("EPUB 2 reads nested NCX and RTL progression", async (t) => {
@@ -511,6 +553,24 @@ test("Buffered EPUBs reject files above their 160 MiB memory limit", async () =>
   assert.equal(maxBufferedFileSize, 160 * 1024 ** 2);
   const oversized = new Uint8Array(maxBufferedFileSize + 1);
   await assert.rejects(Epub.open(oversized, "book"), { code: "archiveLimit" });
+});
+
+test("Search limits do not split a supplementary character at the end of a selection", () => {
+  assert.equal(searchPrefix("文".repeat(119) + "𠮷"), "文".repeat(119));
+  assert.equal(searchPrefix("文".repeat(118) + "𠮷"), "文".repeat(118) + "𠮷");
+});
+
+test("Chapter byte, nesting and node limits leave other chapters readable", async (t) => {
+  const entries = testEntries();
+  entries[paths.first] = Buffer.alloc(3 * 1024 ** 2 + 1, 32);
+  entries[paths.second] = xhtml("<br/>".repeat(60_001));
+  entries[paths.notes] = xhtml("<div>".repeat(105) + "Hidden at depth" + "</div>".repeat(105));
+  const book = await Epub.open(await fixtureBytes(entries), "large chapters");
+  t.after(() => book.dispose());
+  await assert.rejects(book.chapter(paths.first), { code: "chapterLimit" });
+  await assert.rejects(book.chapter(paths.second), { code: "chapterLimit" });
+  await assert.rejects(book.chapter(paths.notes), { code: "chapterLimit" });
+  assert.match((await book.chapter(paths.fixed)).markup, /固定版式/);
 });
 
 test("A damaged chapter can be skipped and search reports it", async (t) => {

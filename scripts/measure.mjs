@@ -46,3 +46,26 @@ report("archive through prepared first chapter", openTimes);
 report("next uncached chapter with one image", chapterTimes);
 report("cold search through first result batch", firstSearchHits);
 report("cold search through final result count", completeSearches);
+
+// Give Look back its own fresh book so the preceding full-text search cannot prime its cache.
+const firstContext = [], threePassages = [];
+for (let run = 0; run < 12; run++) {
+  const book = await Epub.open(large, "Illustrated reference");
+  const { path } = book.info.sections.at(-1);
+  const chapter = await book.chapter(path);
+  const block = Number(chapter.markup.match(/<p[^>]*data-spine-block="(\d+)"/)?.[1]);
+  if (!Number.isInteger(block)) throw new Error("Missing context anchor");
+  const matches = [];
+  const start = performance.now();
+  await book.context({ path, block, query: "检查点", direction: -1 }, new AbortController().signal, hits => {
+    if (!matches.length) firstContext.push(performance.now() - start);
+    matches.push(...hits);
+  });
+  threePassages.push(performance.now() - start);
+  if (matches.length !== 3 || matches.some((hit, i) => hit.path !== book.info.sections.at(-2 - i).path)) {
+    throw new Error("Look back returned the wrong chapters");
+  }
+  book.dispose();
+}
+report("look back from chapter 72 through first earlier passage", firstContext);
+report("look back from chapter 72 through three earlier passages", threePassages);

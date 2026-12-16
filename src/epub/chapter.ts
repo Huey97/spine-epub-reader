@@ -186,10 +186,10 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
   }
 
   function filter(parent: Html.Element, base: string, depth: number, block: number, kind: SearchText = "base"): Html.ChildNode[] {
-    if (depth >= maxDepth) return [];
+    if (depth >= maxDepth && parent.childNodes.length) throw new BookError("chapterLimit");
     const kept: Html.ChildNode[] = [];
     for (const node of parent.childNodes) {
-      if (++nodeCount > maxNodes) throw new BookError("archiveLimit");
+      if (++nodeCount > maxNodes) throw new BookError("chapterLimit");
       if ("value" in node) {
         if (!block && looseBlock === undefined && /\S/u.test(node.value)) {
           looseBlock = ++looseCount;
@@ -204,7 +204,7 @@ function parseChapter(source: string, path: string, xhtml: boolean, search = fal
         appendText(block, node.value, kind);
       } else if ("tagName" in node) {
         if (node.namespaceURI === mathNamespace && node.tagName === "mfenced") {
-          if (node.childNodes.length > maxNodes - nodeCount) throw new BookError("archiveLimit");
+          if (node.childNodes.length > maxNodes - nodeCount) throw new BookError("chapterLimit");
           expandMathFences(node);
         }
         const tag = node.tagName.toLowerCase();
@@ -292,18 +292,58 @@ export function searchPassages(source: string, path: string, xhtml: boolean): Se
   return passages.filter((passage) => passage.text.length > 0 || passage.rubyText);
 }
 
-export function chapterHits(passages: readonly SearchPassage[], path: string, query: RegExp, limit: number): SearchHit[] {
+// Segment a bounded window. A paragraph in a technical book can be many pages long.
+function contextSentence(match: RegExpExecArray): Pick<SearchHit, "excerpt" | "matchStart"> {
+  const source = match.input;
+  const start = Math.max(0, match.index - 92);
+  const end = Math.min(source.length, match.index + match[0].length + 112);
+  const window = source.slice(start, end);
+  const index = match.index - start;
+  const segments = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(window);
+  const first = segments.containing(index)!;
+  const last = segments.containing(index + match[0].length - 1)!;
+  let left = first.index, right = last.index + last.segment.length;
+  const prefix = start > 0 && !left;
+  const suffix = end < source.length && right === window.length;
+  if (prefix) left = window.slice(0, Math.min(index, 24)).match(/^\S*?\s+/u)?.[0].length ??
+    Number(index > 0 && /^[\uDC00-\uDFFF]/.test(window));
+  if (suffix) right -= window.slice(Math.max(index + match[0].length, right - 24)).match(/\s+\S*$/u)?.[0].length ??
+    Number(/[\uD800-\uDBFF]$/.test(window));
+  const excerpt = (prefix ? "…" : "") + window.slice(left, right).trimEnd() + (suffix ? "…" : "");
+  return { excerpt, matchStart: index - left + Number(prefix) };
+}
+
+export function chapterHits(passages: readonly SearchPassage[], path: string, query: RegExp, limit: number,
+    context?: { direction: -1 | 1; boundary?: number }): SearchHit[] {
+  const { direction = 1, boundary } = context ?? {};
   const hits: SearchHit[] = [];
   const matched = new Set<number>();
-  for (const { block, text, rubyText } of passages) {
+  // Loose text and nested elements can have unrelated block numbers. Follow document order.
+  let start = direction === 1 ? 0 : passages.length - 1;
+  if (boundary !== undefined) {
+    let edge = -1;
+    for (let i = 0; i < passages.length; i++) {
+      if (passages[i]!.block !== boundary) continue;
+      edge = i;
+      if (direction < 0) break;
+    }
+    if (edge < 0) return hits;
+    start = edge + direction;
+  }
+  for (let i = start; i >= 0 && i < passages.length; i += direction) {
+    const { block, text, rubyText } = passages[i]!;
     if (matched.has(block)) continue;
     const match = query.exec(text) ?? (rubyText ? query.exec(rubyText) : null);
     if (!match) continue;
-    const source = match.input;
-    const start = Math.max(0, match.index - 48);
-    const end = Math.min(source.length, match.index + match[0].length + 78);
-    const excerpt = (start ? "…" : "") + source.slice(start, end) + (end < source.length ? "…" : "");
-    hits.push({ path, block, excerpt, matchStart: match.index - start + Number(start > 0), matchLength: match[0].length });
+    if (context) {
+      hits.push({ path, block, ...contextSentence(match), matchLength: match[0].length });
+    } else {
+      const source = match.input;
+      const start = Math.max(0, match.index - 48);
+      const end = Math.min(source.length, match.index + match[0].length + 78);
+      const excerpt = (start ? "…" : "") + source.slice(start, end) + (end < source.length ? "…" : "");
+      hits.push({ path, block, excerpt, matchStart: match.index - start + Number(start > 0), matchLength: match[0].length });
+    }
     matched.add(block);
     if (hits.length >= limit) break;
   }
@@ -372,6 +412,7 @@ function setLink(node: Html.Element, target: Target | undefined, external: strin
 
 export async function renderChapter(archive: Archive, book: Publication, section: Section,
   sections: ReadonlyMap<string, Section>): Promise<Chapter> {
+  if ((archive.size(section.path) ?? 0) > maxChapterText) throw new BookError("chapterLimit");
   const chapter = parseChapter(decodeText(await archive.read(section.path, maxChapterText)), section.path, book.xhtml.has(section.path));
   if (!section.fixed) {
     const scans = scanChapter(book, section.path, chapter.body, chapter.nodes);

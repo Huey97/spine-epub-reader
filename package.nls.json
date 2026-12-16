@@ -1,5 +1,5 @@
 {
-  "extension.description": "Read technical EPUBs beside your code. Search the book, copy examples, save excerpts and copy them as Markdown. Feedback and contributions welcome.",
+  "extension.description": "Read EPUBs beside your code. Look back at earlier passages, return to the selected word and copy examples. Feedback and contributions welcome.",
   "command.open": "Open EPUB…",
   "command.openFile": "Open with Spine EPUB Reader",
   "command.openGuide": "Open Guide"

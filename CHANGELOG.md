@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+- Select a term and choose **Look back** to read up to three earlier passages in place. Choose **Later** to look ahead. Open a passage and use **Back to selection** to return to the word you selected, even when it appears twice in one paragraph.
+- Open straight to the book. New readers get language-aware type and automatic line spacing. Upgrading keeps your existing typography settings.
+- Tune the current page with the sliders button, including in focus mode. Compare Reading and Book default, pick a theme, adjust text size, and choose from three line widths for horizontal text.
+- Improve text contrast in editor themes and keep technical listings, vertical text and fixed pages intact. Keep a centered search result in view after reopening at a different width.
+- Switch from scrolling to Pages under Spacing & layout. Read two pages side by side when there is room, or one page in a split. Keep the current passage when you change modes.
+- Check the edition in Contents and open your bookmarks and excerpts in an unsaved Markdown editor.
+- Prepare the opening chapter while VS Code gets the reader ready. Keep captions on deferred illustrations, preserve the return path after a failed load and explain how to skip chapters that exceed the rendering limits.
+- Refresh all six guides and the light and dark VS Code demonstrations. Feedback and small EPUBs that reproduce layout problems are welcome.
+
 ## 0.6.0
 
 - Copy an entire preformatted example, including the parts scrolled out of view. Hover over the block or focus it and press Ctrl/Cmd+C.

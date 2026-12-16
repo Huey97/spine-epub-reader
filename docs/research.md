@@ -1,5 +1,17 @@
 # VS Code EPUB 阅读器调研
 
+## 0.7.0 阅读体验对照
+
+[Zovo 的 Marketplace 介绍](https://marketplace.visualstudio.com/items?itemName=zovo.zovo-epub-reader)展示了宽屏双页、滚动、脚注预览、书籍信息和带图的章节导出。我们把这些场景拆成读者在编辑器里的具体动作。
+
+| 场景 | Spine 0.7.0 的做法 | 取舍 |
+| --- | --- | --- |
+| 合上代码分屏，继续读一章 | 在「行距与版式」选「翻页」，足够宽时自动左右各一页。放大字号后可以回到单页 | 默认仍为滚动。固定版式、竖排和扫描页沿用原有布局 |
+| 遇到已经读过的术语 | 选词并点「看前文」，按距离显示三处原文。点击出处后可以回到原句 | 不自动查后文。全文搜索仍可查看其他匹配 |
+| 比较手上的不同版本 | 从目录展开书籍信息，查看出版日期、标识符及 EPUB 版本 | 只读取本地书籍元数据。省略缺失字段 |
+| 整理例子和出处 | 将书签和摘录按章分组，在未保存的 Markdown 编辑器打开 | Zovo 可导出附带图片的整章。Spine 此版本支持选定的笔记和代码块 |
+| 打开小书或图文大书 | 在 VS Code 创建阅读界面期间准备起始章节。已就绪且不超过预取预算的章节随目录一起发送 | 大样书和三本 DAISY 样书的领先者不同，见[测量条件与结果](testing.md#070-性能对照) |
+
 ## GitHub 阅读器调研
 
 2026 年 11 月 25 日使用 GitHub 的仓库搜索 API 分页读取 `topic:epub-reader archived:false fork:false` 的全部 633 个结果。另查阅 `epub reader in:name,description stars:>=100 archived:false fork:false` 的 81 个命中，以及 `epub vscode in:name,description archived:false fork:false` 的 31 个命中。结果中也有书库、编辑器和其他工具。将 VS Code 扩展、桌面与电子墨水设备阅读器、浏览器阅读器及渲染库的代表项目纳入源码、文档和 issue 级别的对照。查询范围以 GitHub 当时公开可搜索的索引和项目标签为准。 [EPUB Reader 主题](https://github.com/topics/epub-reader) · [VS Code 检索式](https://github.com/search?q=epub+vscode+in%3Aname%2Cdescription+archived%3Afalse+fork%3Afalse&type=repositories)

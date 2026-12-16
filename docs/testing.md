@@ -1,6 +1,6 @@
 # 测试与验收
 
-0.6.0 使用 Linux x64、VS Code 桌面版 1.106.3、Chromium 159 与 Node.js 24.22.3。VSIX 安装和运行使用独立的 VS Code 用户配置。
+0.7.0 使用 Linux x64、VS Code 桌面版 1.106.3、Chromium 159 和 143、Node.js 24.22.3。VSIX 安装和运行使用独立的 VS Code 用户配置。
 
 ## 检查范围
 
@@ -51,6 +51,92 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 
 两款扩展都显示了同一技术样书的中文、插图、代码块和表格，并保留了原书的斜体样式。实测了在同一 VS Code 配置中由 Office Viewer 打开，再通过 **Reopen Editor With…** 切到 Spine。另测了同一书籍关闭、重开和重启 VS Code 后的段落恢复，以及书签的回跳和删除。
 
+## 0.7.0 性能对照
+
+最终本地验收通过 59 项解析和宿主测试、90 项阅读界面测试（Chromium 159 与 143 各跑一次）和 20 项 VS Code 桌面测试。桌面测试包含 3 组 W3C 用例观察、扩展详情页图片解码及六种语言的指南预览。VSIX 约 240 KiB，含六份指南。演示图片与开发文档通过仓库链接提供。
+
+### 从 VS Code 打开到看见插图
+
+README 使用本轮首次完整通过的 0.7.0 候选版对照。三款扩展在同一台 Linux x64 主机、同一版 VS Code 1.106.3 上分别使用独立配置。起点为从 Quick Open 确认文件，终点为 Webview 中的首张插图解码完成。用 [largeEntries()](../test/fixtures.mjs) 生成 72 章、77,883,754 字节（74.3 MiB）的 EPUB，每章有一张 600 × 600 PNG。首图每款各测一次，未清除文件系统缓存。此单次观测受负载和缓存影响，不能预测另一本书的打开速度。
+
+| 操作 | Spine 0.7.0 | Zovo 0.2.7 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: |
+| 大样书首图 | 366 ms | 651 ms | 2,998 ms |
+| 切章中位数 | 101 ms | — | — |
+| 切章 P95 | 133 ms | — | — |
+
+Spine 在默认滚动模式下连续点 10 次「下一页」，逐次计时到新章节插图解码完成。横线表示未测。Office Viewer 的加载提示在 11,339 ms 时消失，插图更早出现。
+
+### DAISY 公开样书复测
+
+用相同环境和扩展版本轮换打开三本 [DAISY 公开样书](https://epubtest.org/test-books)，每次先关掉上一本书的标签页。每格是五次从 Quick Open 到封面解码的中位数。Zovo 在这三本较小的 EPUB 上都更快。
+
+| 公开样书 | Spine 0.7.0 | Zovo 0.2.7 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: |
+| Basic Functionality 2.0.0 | 384 ms | 323 ms | 671 ms |
+| Visual Adjustments 2.0.0 | 328 ms | 322 ms | 710 ms |
+| Mathematics 1.1.1 | 357 ms | 328 ms | 677 ms |
+
+### 完成分页与首章预加载后的独立复测
+
+阅读器现在会利用 VS Code 创建界面的时间准备起始章节。如果章节已就绪，大小也在预取预算内，宿主会把它和书籍信息一起发给阅读界面。若未就绪或用户已经跳转，仍按实际阅读位置请求章节。
+
+沿用上面的测量方法，重新打包安装后复测。以下是第二组原始结果。大样书每款仍只开一次，DAISY 每格仍为五次中位数。两轮的差值包含系统负载和缓存的影响，无法单独归因于预加载。
+
+| 测量 | Spine 0.7.0 | Zovo 0.2.7 | Office Viewer 4.2.3 |
+| --- | ---: | ---: | ---: |
+| 大样书首图 | 365 ms | 697 ms | 2,794 ms |
+| Basic Functionality | 331 ms | 321 ms | 674 ms |
+| Visual Adjustments | 341 ms | 301 ms | 665 ms |
+| Mathematics | 334 ms | 312 ms | 670 ms |
+
+Spine 切章 10 次的中位数为 100 ms，P95 为 134 ms。两轮结果都显示，Zovo 在三本小样书上更快，Spine 在 74.3 MiB 图文样书上更快。
+
+### 引擎耗时
+
+[Node.js 24.22.3 基准](../scripts/measure.mjs)每轮重新打开同一图文样书。全书搜索查询 `Chapter 1`，命中 11 个段落。「看前文」另开一本，段落缓存为空，从第 72 章回查「检查点」，确认命中第 71、70、69 章。以下耗时只覆盖 EPUB 引擎，未计入 VS Code 消息传递、图片解码或界面绘制。
+
+| 操作 | 样本数 | 中位数 | P95 |
+| --- | ---: | ---: | ---: |
+| 打开归档并准备首章 | 12 | 13.1 ms | 38.9 ms |
+| 读取未缓存的下一章及其插图 | 60 | 1.8 ms | 2.9 ms |
+| 返回首批搜索结果 | 12 | 0.2 ms | 1.4 ms |
+| 扫完整本书 | 12 | 16.4 ms | 26 ms |
+| 找到第一处前文 | 12 | 0.5 ms | 16.8 ms |
+| 找齐三处前文 | 12 | 0.9 ms | 17.6 ms |
+
+### 主题、分屏与翻页
+
+安装 VSIX 后，切换八种 VS Code 主题。读取同一中文段落的计算样式，按文字和背景的相对亮度计算对比度。此例在 100% 缩放下，字号均为 18 px，行高 32.4 px，正文宽度 695 px，段落高 65 px。切换后复核段落位置。这组结果仅代表测试段落，用户字体、书内样式、图片和自定义主题可能影响结果。
+
+| 主题 | 对比度 | 主题 | 对比度 |
+| --- | ---: | --- | ---: |
+| Light Modern | 11.20∶1 | Dark Modern | 10.26∶1 |
+| Light High Contrast | 14.55∶1 | Dark High Contrast | 21∶1 |
+| Quiet Light | 11.59∶1 | Monokai | 13.94∶1 |
+| Solarized Light | 4.89∶1 | Solarized Dark | 4.75∶1 |
+
+翻页按阅读区宽度除以字号缩放倍数计算可用宽度。横排可重排章节在可用宽度达到 920 px 时尝试双页，空间不足时改为单页。内容可能被裁切时保留滚动。实机测试在宽窗口内前后翻动，调到 175% 后自动切换为单页。浏览器回归另测从右向左翻页、宽代码横滚、按键焦点、搜索命中后重载及切回滚动。固定版式、扫描页和竖排保留各自的阅读方式。
+
+### 实书与压力测试
+
+- 本地书库共 18 本，全部打开、搜索，逐章处理 1,134 章。358 张插图标记为按需加载，未出现章节失败或插图丢弃。书籍和本地文件路径均未纳入仓库。
+- 含预格式文本的 7 本书共找到 2,331 个代码块。从中抽查 20 个样本，核对复制后的原文和空白。翻页另抽查 48 个章节的正文和样式，其中 45 个启用分页，3 个回退到滚动。该项抽查未加载插图。
+- 297,773,200 字节的合成扫描书在单章中包含 541 页。首张图解码用时 911 ms，独立复测为 913 ms。遍历时 541 页全部解码，页面同时挂接的扫描图像最多 5 张。该数量不代表进程内存占用。
+
+### W3C EPUB 公开用例
+
+在 0.7.0 发布验证中，从 W3C 测试目录取用四个原始 EPUB，在 VS Code 1.106.3 的独立配置中打开。所有阅读器均打开了四本书。观察实际章节 Webview 中的公式、图形、字体加载和图像解码。 [W3C EPUB 测试目录](https://w3c.github.io/epub-tests/)
+
+| 用例 | Spine 0.7.0 | Office Viewer 4.2.3 | Zovo 0.2.7 |
+| --- | --- | --- | --- |
+| `cnt-mathml-support`，MathML 上标 | 显示 | 显示 | 显示 |
+| `cnt-svg-embedded`，内联 SVG 图形 | 显示 | 显示 | 未观察到 SVG 图形 |
+| `cnt-css-fonts_woff2`，实际加载并应用 Macondo 字体 | 应用 | 应用 | 未观察到字体生效 |
+| `pub-data-urls_browsing-context`，data URL 图片 | 解码 | 解码 | 解码 |
+
+这些是选定的显示用例。W3C 阅读系统全套测试含其他布局、音视频和阅读行为。
+
 ## 0.6.0 性能对照
 
 49 项解析与宿主测试、75 项 Chromium 阅读界面测试和 15 项桌面测试全部通过。另用 Chromium 143 复测选区、代码、搜索和缩放相关的 9 项测试。六种语言的指南均在 VS Code 中打开，扩展详情页的图标和静态截图均能解码。
@@ -74,7 +160,7 @@ Spine 在大样书上连续切换 10 个首次访问的章节，直到各章插�
 | 返回首批搜索结果 | 12 | 0.2 ms | 1.1 ms |
 | 扫完整本书 | 12 | 13.7 ms | 24.0 ms |
 
-### DAISY 公开样书复测
+### 0.6.0 DAISY 公开样书复测
 
 使用上述环境和扩展版本，轮换打开三本 [DAISY 样书](https://epubtest.org/test-books)，每次关闭标签页后再打开下一本。每个单元格是五次从 Quick Open 到封面解码的中位数。
 
@@ -209,19 +295,6 @@ Node.js 24.22.3 的引擎基准对同一 EPUB 测了 12 轮。查询 `Chapter 1`
 
 用 W3C 的 EPUBCheck 5.4.0 验证测试输入。Visual Adjustments 和 Mathematics 样书无错误或警告。Basic Functionality 原版的导航文档报告两个 ARIA 属性校验错误，三款扩展均能打开原文件。自制大图样书加入必需的 `dcterms:modified` 元数据后无错误或警告。 [EPUBCheck](https://www.w3.org/publishing/epubcheck/)
 
-### W3C EPUB 公开用例
-
-从 W3C 测试目录下载四个原始 EPUB，在 VS Code 1.106.3 的独立配置中打开。所有阅读器均打开了四本书。观察实际章节 Webview 中的公式、图形、字体加载和图像解码。 [W3C EPUB 测试目录](https://w3c.github.io/epub-tests/)
-
-| 用例 | Spine 0.5.1 | Office Viewer 4.2.3 | Zovo 0.2.7 |
-| --- | --- | --- | --- |
-| `cnt-mathml-support`，MathML 上标 | 显示 | 显示 | 显示 |
-| `cnt-svg-embedded`，内联 SVG 图形 | 显示 | 显示 | 未观察到 SVG 图形 |
-| `cnt-css-fonts_woff2`，实际加载并应用 Macondo 字体 | 应用 | 应用 | 未观察到字体生效 |
-| `pub-data-urls_browsing-context`，data URL 图片 | 解码 | 解码 | 解码 |
-
-这些是选定的显示用例。W3C 阅读系统全套测试含其他布局、音视频和阅读行为。
-
 ## 复测命令
 
 0.5.0 的安装回归在真实 VS Code 中切换 Light Modern 与 Dark Modern，检查书页背景随编辑器主题变化时能否保留当前段落。README 的两套演示使用 896 × 640 的窗口，以 2 倍像素密度原生录制。浏览器另测了窄宽窗口、深浅主题和减少动态效果时的图片选择及显示比例。
@@ -240,6 +313,8 @@ node scripts/measure.mjs
 桌面测试需要已解压或已安装的 VS Code 和可用的显示会话。Linux 可使用 Xvfb。用 `VSCODE_EXECUTABLE` 指向实际 VS Code 可执行文件，命令行包装器默认是同目录下的 `bin/code`，也可用 `VSCODE_CLI` 指定。设置 `OFFICE_VIEWER_VSIX` 可加入真实 Office Viewer 对照，`VSCODE_SERVER_CLI` 可使用另一个 VS Code CLI 在临时目录安装对照包。
 
 设置 `ZOVO_VSIX` 可加入 Zovo 的首图解码对照。两个对照均使用同一生成器创建的大图样书。
+
+复测 W3C 用例时，将表中四个同名的 .epub 文件放入一个目录，运行 `W3C_EPUB_CASES=/path/to/cases npm run test:integration`。用 `SPINE_SCAN_STRESS=1` 加入 541 页扫描压力测试。
 
 要复跑 DAISY 对照，将三个公开 EPUB 按原始文件名放在同一目录，然后运行 `DAISY_BENCHMARK_BOOKS=/path/to/books npm run test:integration`。环境中可同时指定 `OFFICE_VIEWER_VSIX` 与 `ZOVO_VSIX` 比较三款扩展。
 

@@ -1,5 +1,5 @@
 import { setImmediate as yieldThread } from "node:timers/promises";
-import { BookError, chapterWeight, sectionKey, type BookInfo, type Chapter, type SearchHit, type Section } from "../model";
+import { BookError, chapterWeight, sectionKey, searchPrefix, type BookInfo, type Chapter, type ContextHit, type ContextQuery, type SearchHit, type Section } from "../model";
 import { Archive, decodeText, MiB } from "./archive";
 import { chapterHits, maxChapterText, normalizeText, renderChapter, searchExpression, searchPassages, type SearchPassage } from "./chapter";
 import { readPackage, type Publication } from "./package";
@@ -91,9 +91,58 @@ export class Epub {
     return readImage(this.archive, await this.chapter(path, occurrence), index);
   }
 
+  private async passages(path: string, signal?: AbortSignal): Promise<SearchPassage[] | undefined> {
+    const cached = this.searchCache.get(path);
+    if (cached) return cached;
+    const bytes = await this.archive.read(path, maxChapterText, signal);
+    if (signal?.aborted || this.closed) return;
+    const passages = searchPassages(decodeText(bytes), path, this.publication.xhtml.has(path));
+    const weight = passages.reduce((sum, { text, rubyText }) =>
+      sum + (text.length + (rubyText?.length ?? 0)) * 2 + 64, 0);
+    if (this.searchCache.size < maxSearchCacheEntries && this.searchCacheBytes + weight <= maxSearchCacheBytes &&
+        !this.searchCache.has(path)) {
+      this.searchCache.set(path, passages);
+      this.searchCacheBytes += weight;
+    }
+    return passages;
+  }
+
+  /** Read outwards from a selected paragraph, independently of the first 100 full-book results. */
+  async context(origin: ContextQuery, signal: AbortSignal, onHits: (hits: ContextHit[]) => void): Promise<number> {
+    const { direction } = origin;
+    const query = normalizeText(origin.query);
+    const start = this.info.sections.findIndex(section => sectionKey(section) === sectionKey(origin));
+    if (start < 0 || !query || (direction !== -1 && direction !== 1)) return 0;
+    const matcher = searchExpression(query);
+    let remaining = 3;
+    let skipped = 0;
+    const seen = new Set<string>();
+    for (let i = start; this.info.sections[i] && remaining > 0; i += direction) {
+      if (signal.aborted || this.closed) break;
+      const { path, occurrence, fixed, linear } = this.info.sections[i]!;
+      // Repeated spine entries must never show the selected passage as its own context.
+      if (fixed || (!linear && i !== start) || seen.has(path)) continue;
+      seen.add(path);
+      try {
+        const passages = await this.passages(path, signal);
+        if (!passages || signal.aborted || this.closed) break;
+        const hits = chapterHits(passages, path, matcher, remaining, { direction, boundary: i === start ? origin.block : undefined });
+        if (hits.length) {
+          onHits(occurrence === undefined ? hits : hits.map(hit => ({ ...hit, occurrence })));
+          remaining -= hits.length;
+        }
+      } catch {
+        if (signal.aborted || this.closed) break;
+        skipped++;
+      }
+      if (remaining) await yieldThread();
+    }
+    return skipped;
+  }
+
   async search(input: string, signal?: AbortSignal, onHits?: (batch: SearchHit[]) => void):
       Promise<{ hits: SearchHit[]; truncated: boolean; skipped: number }> {
-    const query = normalizeText(input).slice(0, 120);
+    const query = searchPrefix(normalizeText(input));
     const hits: SearchHit[] = [];
     let skipped = 0;
     if (!query) return { hits, truncated: false, skipped };
@@ -102,19 +151,8 @@ export class Epub {
       if (signal?.aborted || this.closed) break;
       const first = hits.length;
       try {
-        let passages = this.searchCache.get(path);
-        if (!passages) {
-          const bytes = await this.archive.read(path, maxChapterText, signal);
-          if (signal?.aborted || this.closed) break;
-          passages = searchPassages(decodeText(bytes), path, this.publication.xhtml.has(path));
-          const weight = passages.reduce((sum, { text, rubyText }) =>
-            sum + (text.length + (rubyText?.length ?? 0)) * 2 + 64, 0);
-          if (this.searchCache.size < maxSearchCacheEntries && this.searchCacheBytes + weight <= maxSearchCacheBytes &&
-              !this.searchCache.has(path)) {
-            this.searchCache.set(path, passages);
-            this.searchCacheBytes += weight;
-          }
-        }
+        const passages = await this.passages(path, signal);
+        if (!passages || signal?.aborted || this.closed) break;
         for (const hit of chapterHits(passages, path, matcher, maxSearchResults + 1 - hits.length)) hits.push(hit);
       } catch {
         if (signal?.aborted || this.closed) break;

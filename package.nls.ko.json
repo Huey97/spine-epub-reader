@@ -1,5 +1,5 @@
 {
-  "extension.description": "VS Code에서 코드 옆에 EPUB 기술서를 열어 보세요. 책 전체 검색, 예제 복사, 발췌문 저장, Markdown 복사를 지원합니다. 의견과 개발 참여를 환영합니다.",
+  "extension.description": "코드 옆에서 EPUB을 읽으세요. 앞 장의 용례를 찾아 읽던 단어로 돌아가고 코드 예제를 통째로 복사할 수 있습니다. 의견과 개발 참여를 환영합니다.",
   "command.open": "EPUB 열기…",
   "command.openFile": "Spine EPUB Reader로 열기",
   "command.openGuide": "사용 안내서 열기"

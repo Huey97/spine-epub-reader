@@ -212,7 +212,21 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     let pendingImage: (Extract<FromReader, { type: "image" }> & { generation: number }) | undefined;
     let requestedChapter: (SectionLocation & { id: number; generation: number }) | undefined;
     let searchController: AbortController | undefined;
+    let contextRequest: { id: number; controller: AbortController } | undefined;
     let latestFootnote = -1;
+    // Use the webview's startup time. Only send a chapter with the book if it
+    // was ready in time. A slow or failed read follows the normal request path.
+    let initial: Extract<ToReader, { type: "book" }>["initial"];
+    void document.load.then(async book => {
+      if (disposed || generation || !(book instanceof Epub)) return;
+      const resume = position(this.history.get(document.key));
+      const start = resume && book.has(resume.path, resume.occurrence) ? resume : book.info.sections.find(s => s.linear);
+      if (!start) return;
+      const chapter = await book.chapter(start.path, start.occurrence);
+      if (!disposed && !generation && chapterWeight(chapter) <= maxPrefetchBytes) {
+        initial = { chapter, occurrence: start.occurrence };
+      }
+    }).catch(() => { /* Report errors only if the reader actually requests this chapter. */ });
 
     const post = (message: ToReader, requestGeneration = generation) => {
       if (!disposed && requestGeneration === generation) void webview.postMessage(message).then(undefined, () => {});
@@ -246,8 +260,9 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
           try {
             const chapter = await book.chapter(next.path, next.occurrence);
             if (!requestedChapter) post({ type: "chapter", chapter, id: next.id }, next.generation);
-          } catch {
-            if (!requestedChapter) post({ type: "error", code: "chapter", id: next.id }, next.generation);
+          } catch (error) {
+            const code = error instanceof BookError && error.code === "chapterLimit" ? "chapterLimit" : "chapter";
+            if (!requestedChapter) post({ type: "error", code, id: next.id }, next.generation);
           }
         }
       } finally {
@@ -268,6 +283,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
         requestedChapter = undefined;
         latestFootnote = -1;
         searchController?.abort();
+        contextRequest?.controller.abort();
       }
       const requestGeneration = generation;
       const reply = (response: ToReader) => post(response, requestGeneration);
@@ -277,11 +293,12 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
         if (message.type === "ready") {
           if (typeof book === "string") reply({ type: "error", code: book });
           else reply({
-            type: "book", book: book.info,
+            type: "book", book: book.info, initial,
             position: position(this.history.get(document.key)),
             preferences: preferences(globalState.get(appearanceKey)),
             bookmarks: this.readBookmarks(document, book), bookmarkReadFailed: document.bookmarkReadFailed,
           });
+          initial = undefined;
           return;
         }
         if (!(book instanceof Epub)) return;
@@ -373,11 +390,23 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             }
             break;
           }
+          case "openBookmarks":
           case "copyBookmarks": {
             const entries = this.readBookmarks(document, book);
             if (!entries.length || !panel.active) return;
-            const success = await vscode.env.clipboard.writeText(bookmarkMarkdown(book.info, entries)).then(() => true, () => false);
-            reply({ type: "bookmarksCopied", success });
+            const content = bookmarkMarkdown(book.info, entries);
+            if (message.type === "copyBookmarks") {
+              const success = await vscode.env.clipboard.writeText(content).then(() => true, () => false);
+              reply({ type: "bookmarksCopied", success });
+              break;
+            }
+            try {
+              const notes = await vscode.workspace.openTextDocument({ language: "markdown", encoding: "utf8", content });
+              await vscode.window.showTextDocument(notes, { preview: false });
+              reply({ type: "bookmarksOpened", success: true });
+            } catch {
+              reply({ type: "bookmarksOpened", success: false });
+            }
             break;
           }
           case "position": {
@@ -400,6 +429,23 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
           case "cancelSearch":
             searchController?.abort();
             break;
+          case "cancelContext":
+            if (contextRequest?.id === message.id) contextRequest.controller.abort();
+            break;
+          case "context": {
+            if (typeof message.query !== "string" || message.query.length > 120 || !message.query.trim() ||
+                !Number.isSafeInteger(message.id) || !Number.isSafeInteger(message.block) || message.block < 0 ||
+                (message.direction !== -1 && message.direction !== 1) ||
+                typeof message.path !== "string" || !book.has(message.path, message.occurrence)) return;
+            contextRequest?.controller.abort();
+            const controller = new AbortController();
+            contextRequest = { id: message.id, controller };
+            const skipped = await book.context(message, controller.signal, hits => {
+              if (!controller.signal.aborted) reply({ type: "contextHits", id: message.id, hits });
+            }).catch(() => 1);
+            if (!controller.signal.aborted) reply({ type: "contextDone", id: message.id, skipped });
+            break;
+          }
           case "workspaceSearch":
             if (panel.active) await vscode.commands.executeCommand("workbench.view.search");
             break;
@@ -434,6 +480,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
       receiver.dispose();
       bookmarkListener.dispose();
       searchController?.abort();
+      contextRequest?.controller.abort();
     });
     webview.html = viewHtml({
       source: webview.cspSource,

@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
-import { illustration, scanEntries, largeEntries, testEntries, writeFixture } from "./fixtures.mjs";
+import { illustration, scanEntries, largeEntries, paths, testEntries, writeFixture } from "./fixtures.mjs";
 
 const run = promisify(execFile);
 const desktop = process.env.VSCODE_EXECUTABLE;
@@ -16,7 +16,19 @@ const cli = process.env.VSCODE_CLI ?? (desktop ? join(dirname(desktop), "bin", "
 const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const vsix = resolve(process.env.SPINE_VSIX ?? `release/${manifest.name}-${manifest.version}.vsix`);
 
-async function profile(t) {
+// Electron in VS Code 1.106 can abort in the Node loader while its CLI worker shuts down.
+// Retry that native failure once. Installation errors and all reader assertions still fail immediately.
+async function runCli(executable, args, options) {
+  try {
+    return await run(executable, args, options);
+  } catch (error) {
+    if (error.code !== 134 || !error.stderr?.includes("FATAL ERROR: v8::ToLocalChecked Empty MaybeLocal")) throw error;
+    console.warn("Retrying the VS Code CLI after its V8 worker aborted");
+    return run(executable, args, options);
+  }
+}
+
+async function profile(t, settings = {}) {
   const root = await mkdtemp(join(tmpdir(), "spine-integration-"));
   const cleanup = [];
   t.after(async () => {
@@ -38,11 +50,12 @@ async function profile(t) {
     "extensions.autoUpdate": false,
     "extensions.autoCheckUpdates": false,
     "update.mode": "none",
+    ...settings,
   }));
   const args = [...(desktop ? ["--user-data-dir", user] : ["--server-data-dir", user]),
     "--extensions-dir", extensions, "--disable-telemetry"];
-  await run(cli, [...args, "--install-extension", vsix, "--force"], { timeout: 25_000 });
-  const { stdout } = await run(cli, [...args, "--list-extensions", "--show-versions"], { timeout: 15_000 });
+  await runCli(cli, [...args, "--install-extension", vsix, "--force"], { timeout: 25_000 });
+  const { stdout } = await runCli(cli, [...args, "--list-extensions", "--show-versions"], { timeout: 15_000 });
   assert.ok(stdout.trim().split(/\r?\n/).includes(`${manifest.publisher}.${manifest.name}@${manifest.version}`));
   return { user, extensions, workspace, args, cleanup };
 }
@@ -213,7 +226,14 @@ test("Open Guide previews the packaged manual in each VS Code display language",
         args: ["--user-data-dir", user, ...isolate.args.slice(2)],
       }, [], locale);
       try {
-        await command(page, title);
+        // A freshly created profile may show the palette before extension commands are registered.
+        try {
+          await command(page, title);
+        } catch (error) {
+          if (error.name !== "TimeoutError") throw error;
+          await page.keyboard.press("Escape");
+          await command(page, title);
+        }
         try {
           const preview = await waitFor(async () => {
             for (const frame of page.frames()) {
@@ -253,7 +273,7 @@ test("The installed extension details decode the README icon and still image",
     await page.keyboard.press("Control+Shift+x");
     await page.locator(".extensions-viewlet .extension-list-item").filter({ hasText: "Spine EPUB Reader" }).click();
 
-    const screenshot = /^Spine in VS Code showing the chapter list and a SQL example/;
+    const screenshot = /^Spine in VS Code showing an earlier passage about the journal/;
     const readme = await waitFor(async () => {
       for (const frame of page.frames()) {
         if (await frame.getByAltText(screenshot).count().catch(() => 0)) return frame;
@@ -307,7 +327,56 @@ test("VS Code mouse scrolling crosses a page edge in both directions",
   },
 );
 
-test("The installed reader follows VS Code light and dark themes at the same passage",
+test("Installed reader turns spreads within a chapter and switches to a single page at larger type",
+  { skip: !desktop, timeout: 60_000 }, async t => {
+    const isolate = await profile(t, { "workbench.secondarySideBar.defaultVisibility": "hidden" });
+    const filename = "Database journal.epub";
+    await writeFixture(join(isolate.workspace, filename), testEntries());
+    const { page } = await launch(isolate);
+    await page.setViewportSize({ width: 1400, height: 860 });
+    await fileInQuickOpen(page, filename);
+    const reader = await readerFrame(page, "数据库读本");
+    const text = reader.frameLocator("#chapter");
+    await text.locator("#start").waitFor();
+    await reader.locator("#contents-button").click();
+    await reader.locator("#book-info summary").click();
+    assert.equal(await reader.locator("#book-info-title").innerText(), "数据库读本");
+    assert.equal(await reader.locator("#book-info-authors").innerText(), "Spine Test Library");
+    await reader.locator("#contents-button").click();
+
+    await reader.locator("#appearance-button").click();
+    await reader.locator("#layout-button").click();
+    await reader.getByRole("button", { name: "Pages", exact: true }).click();
+    await reader.locator("#close-appearance").click();
+    const columns = n => waitFor(async () =>
+      await text.locator("body").evaluate(body => getComputedStyle(body).columnCount) === String(n),
+    `Expected ${n} reading columns`);
+    await columns(2);
+    const progress = reader.locator("#progress");
+    await progress.filter({ hasText: /Chapter 1 of 4\s+·\s+1 \/ \d+/ }).waitFor();
+    const first = await progress.innerText();
+    if (process.env.SPINE_SPREAD_CAPTURE) {
+      await page.mouse.move(140, 350);
+      await page.locator(".monaco-hover").first().waitFor({ state: "hidden" });
+      await page.screenshot({ path: process.env.SPINE_SPREAD_CAPTURE });
+    }
+    await reader.locator("#next").click();
+    await progress.filter({ hasText: /Chapter 1 of 4\s+·\s+2 \/ \d+/ }).waitFor();
+    assert.ok(await text.locator("#start").evaluate(title => title.getBoundingClientRect().right < 0));
+    await reader.locator("#previous").click();
+    await progress.filter({ hasText: first }).waitFor();
+    assert.ok(await text.locator("#start").evaluate(title => title.getBoundingClientRect().left >= 0));
+
+    await reader.locator("#appearance-button").click();
+    await reader.locator("#size").fill("175");
+    await columns(1);
+    await reader.locator("#close-appearance").click();
+    await progress.filter({ hasText: /Chapter 1 of 4\s+·\s+1 \/ \d+/ }).waitFor();
+    assert.ok(await text.locator("#start").evaluate(title => title.getBoundingClientRect().left >= 0));
+  }
+);
+
+test("The installed reader keeps type and position across eight VS Code themes",
   { skip: !desktop, timeout: 60_000 }, async (t) => {
     const isolate = await profile(t);
     const filename = "Theme sample.epub";
@@ -319,14 +388,35 @@ test("The installed reader follows VS Code light and dark themes at the same pas
     const paragraph = text.locator("#para-18");
     await paragraph.evaluate((node) => node.scrollIntoView({ block: "start" }));
     const originalTop = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
-    for (const [theme, paper] of [["Dark Modern", "rgb(31, 31, 31)"], ["Light Modern", "rgb(255, 255, 255)"]]) {
+    const type = () => paragraph.evaluate(p => {
+      const css = getComputedStyle(p);
+      return [css.fontFamily, css.fontSize, css.lineHeight, p.clientWidth, p.clientHeight];
+    });
+    const original = await type();
+    for (const [theme, paper] of [
+      ["Light Modern", "rgb(255, 255, 255)"], ["Dark Modern", "rgb(31, 31, 31)"],
+      ["Light High Contrast", "rgb(255, 255, 255)"], ["Dark High Contrast", "rgb(0, 0, 0)"],
+      ["Quiet Light", "rgb(245, 245, 245)"], ["Monokai", "rgb(39, 40, 34)"],
+      ["Solarized Light", "rgb(253, 246, 227)"], ["Solarized Dark", "rgb(0, 43, 54)"],
+    ]) {
       await command(page, "Color Theme");
       const themePicker = page.locator(".quick-input-widget");
-      await themePicker.getByText(theme, { exact: true }).click();
+      await themePicker.locator("input").fill(theme);
+      await themePicker.locator(".monaco-list-row").filter({ hasText: theme }).first().click();
       await waitFor(async () =>
         await text.locator("html").evaluate((node) => getComputedStyle(node).backgroundColor) === paper,
       `Changing to ${theme} did not update the reading paper`);
       const top = await paragraph.evaluate((node) => node.getBoundingClientRect().top);
+      assert.deepEqual(await type(), original, theme);
+      const ink = await paragraph.evaluate(p => getComputedStyle(p).color);
+      const luminance = color => color.match(/\d+/g).slice(0, 3).map((n, i) => {
+        const c = n / 255;
+        return [0.2126, 0.7152, 0.0722][i] * (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+      }).reduce((a,b) => a + b);
+      const [dark, light] = [ink, paper].map(luminance).sort((a,b) => a-b);
+      const ratio = (light + .05) / (dark + .05);
+      t.diagnostic(JSON.stringify({ theme, ink, paper, ratio: ratio.toFixed(2), typography: original.slice(1) }));
+      assert.ok(ratio >= 4.5, theme + " " + ratio);
       assert.ok(Math.abs(top - originalTop) < 20, `Changing to ${theme} moved the paragraph from ${originalTop} to ${top}`);
     }
   },
@@ -424,6 +514,7 @@ test("VS Code desktop opens the installed custom editor, renders, persists, and 
     await text.locator("#wal-note").waitFor();
     await reader.locator("#back").click();
     await text.locator("#start").waitFor();
+    await reader.locator("#contents-button").click();
     await reader.getByRole("button", { name: "日志细节" }).click();
     await reader.getByRole("button", { name: "Bookmarks", exact: true }).click();
     await reader.getByRole("button", { name: "Bookmark this position" }).click();
@@ -573,9 +664,9 @@ test("Office Viewer and Spine coexist and read the same illustrated EPUB",
     const installer = server ?? cli;
     const installerArgs = server ? ["--server-data-dir", join(dirname(isolate.user), "office-installer"),
       "--extensions-dir", isolate.extensions, "--telemetry-level", "off"] : isolate.args;
-    await run(installer, [...installerArgs, "--install-extension", resolve(officePackage), "--force"], { timeout: 30_000 });
+    await runCli(installer, [...installerArgs, "--install-extension", resolve(officePackage), "--force"], { timeout: 30_000 });
 
-    const { stdout } = await run(cli, [...isolate.args, "--list-extensions", "--show-versions"]);
+    const { stdout } = await runCli(cli, [...isolate.args, "--list-extensions", "--show-versions"]);
     const office = /cweijan\.vscode-office@([\d.]+)/.exec(stdout)?.[1];
     assert.ok(office);
     const settingsPath = join(isolate.user, "User", "settings.json");
@@ -643,8 +734,8 @@ test("Office Viewer and Spine coexist and read the same illustrated EPUB",
 test("Zovo renders the first illustration in the benchmark EPUB",
   { skip: !desktop || !zovoPackage, timeout: 70_000 }, async (t) => {
     const isolate = await profile(t);
-    await run(cli, [...isolate.args, "--install-extension", resolve(zovoPackage), "--force"], { timeout: 25_000 });
-    const { stdout } = await run(cli, [...isolate.args, "--list-extensions", "--show-versions"]);
+    await runCli(cli, [...isolate.args, "--install-extension", resolve(zovoPackage), "--force"], { timeout: 25_000 });
+    const { stdout } = await runCli(cli, [...isolate.args, "--list-extensions", "--show-versions"]);
     const version = /zovo\.zovo-epub-reader@([\d.]+)/.exec(stdout)?.[1];
     assert.ok(version);
     const settings = join(isolate.user, "User", "settings.json");
@@ -688,7 +779,7 @@ for (const reader of [
     { skip: !desktop || !daisyDirectory || !reader.available, timeout: 120_000 }, async (t) => {
       const isolate = await profile(t);
       if (reader.vsix) {
-        await run(cli, [...isolate.args, "--install-extension", resolve(reader.vsix), "--force"], { timeout: 25_000 });
+        await runCli(cli, [...isolate.args, "--install-extension", resolve(reader.vsix), "--force"], { timeout: 25_000 });
       }
       const settings = join(isolate.user, "User", "settings.json");
       await writeFile(settings, JSON.stringify({
@@ -834,3 +925,103 @@ test("Installed reader copies a whole example and reopens an excerpt at the sele
     }), true);
   },
 );
+
+test("Installed reader looks back across chapters, adjusts type in focus mode and returns to the selected word",
+  { skip: !desktop, timeout: 60_000 }, async t => {
+    const isolate = await profile(t);
+    const filename = "Context.epub";
+    const entries = testEntries({ extra: '<p>A journal can record a transaction before a page is written.</p>' });
+    entries[paths.second] = entries[paths.second].replace("</body>", '<p id="origin">journal or journal?</p></body>');
+    await writeFixture(join(isolate.workspace, filename), entries);
+    const { page } = await launch(isolate);
+    await fileInQuickOpen(page, filename);
+    const reader = await readerFrame(page);
+    const text = reader.frameLocator("#chapter");
+    await text.locator("#start").waitFor();
+    assert.ok(await reader.locator("#sidebar").isHidden());
+    await reader.locator("#next").click();
+    await text.locator("#origin").waitFor();
+    await reader.locator("#focus-button").click();
+    await reader.locator("#appearance-button").click();
+    await reader.locator("#size-up").click();
+    await reader.locator("#size-value").filter({ hasText: "105%" }).waitFor();
+    await page.keyboard.press("Escape");
+    await reader.locator("#appearance").waitFor({ state: "hidden" });
+    await reader.locator("#leave-focus").waitFor();
+    await text.locator("#origin").evaluate(p => getSelection().setBaseAndExtent(p.firstChild, 11, p.firstChild, 18));
+    await reader.locator("#look-back").click();
+    await reader.locator("#context-passage mark").waitFor();
+    assert.match(await reader.locator("#context-passage").innerText(), /journal can record/);
+    assert.ok(await text.locator("#origin").isVisible());
+    await reader.locator("#context-open").click();
+    await text.locator("#start").waitFor();
+    await reader.locator("#return-to-text").click();
+    assert.equal(await text.locator("#origin").evaluate(() =>
+      CSS.highlights.get("spine-excerpt")?.values().next().value.startOffset), 11);
+    await reader.locator("#leave-focus").waitFor();
+  }
+);
+
+const w3cDirectory = process.env.W3C_EPUB_CASES;
+const w3cReaders = [
+  ["Spine " + manifest.version, "spine-epub.reader"],
+  ["Office Viewer 4.2.3", "cweijan.officeViewer", process.env.OFFICE_VIEWER_VSIX],
+  ["Zovo 0.2.7", "epubReader.book", process.env.ZOVO_VSIX],
+];
+const w3cChecks = [
+  ["cnt-mathml-support", "math msup"],
+  ["cnt-svg-embedded", "svg path"],
+  ["cnt-css-fonts_woff2", "li.font-woff2"],
+  ["pub-data-urls_browsing-context", "img"],
+];
+for (const [name, viewType, packagePath] of w3cReaders) {
+  test(name + " renders selected W3C EPUB tests", {
+    skip: !desktop || !w3cDirectory || (viewType !== "spine-epub.reader" && !packagePath), timeout: 100_000,
+  }, async (t) => {
+    const isolate = await profile(t);
+    if (packagePath) {
+      await runCli(cli, [...isolate.args, "--install-extension", resolve(packagePath), "--force"], { timeout: 25_000 });
+    }
+    const settings = join(isolate.user, "User", "settings.json");
+    await writeFile(settings, JSON.stringify({
+      ...JSON.parse(await readFile(settings, "utf8")),
+      "workbench.editorAssociations": { "*.epub": viewType },
+    }));
+    for (const [caseId] of w3cChecks) {
+      const filename = caseId + ".epub";
+      await copyFile(resolve(w3cDirectory, filename), join(isolate.workspace, filename));
+    }
+    const { page } = await launch(isolate);
+    for (const [caseId, selector] of w3cChecks) {
+      await fileInQuickOpen(page, caseId + ".epub");
+      const frame = await waitFor(async () => {
+        for (const frame of page.frames()) {
+          if (await frame.getByText(/test passes if/i).count().catch(() => 0)) return frame;
+        }
+      }, name + " did not open W3C case " + caseId, 7000).catch(() => null);
+      let value = null;
+      if (frame) {
+        const element = frame.locator(selector).first();
+        if (await element.count()) {
+          value = await element.evaluate(async (node, id) => {
+            if (id.includes("woff2")) {
+              await document.fonts.ready;
+              const loaded = [...document.fonts].some((font) => /Macondo/i.test(font.family) && font.status === "loaded");
+              return loaded && /Macondo/i.test(getComputedStyle(node).fontFamily);
+            }
+            if (node.tagName === "IMG") {
+              await node.decode().catch(() => {});
+              return node.naturalWidth > 0 && node.naturalHeight > 0;
+            }
+            const r = node.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          }, caseId);
+        } else value = false;
+      }
+      t.diagnostic(JSON.stringify({ reader: name, case: caseId, opened: Boolean(frame), observed: value }));
+      assert.ok(frame, name + " failed to open " + caseId);
+      if (viewType === "spine-epub.reader") assert.equal(value, true, caseId);
+      await command(page, "Close Editor");
+    }
+  });
+}

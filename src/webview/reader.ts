@@ -1,7 +1,11 @@
-import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, type Bookmark, type BookInfo, type Chapter, type FromReader, type Position, type SearchHit, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
+import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, searchPrefix, type Bookmark, type BookInfo, type Chapter, type FromReader, type Position, type Preferences, type SearchHit, type Section, type SectionLocation, type Target, type ToReader, type TocEntry } from "../model";
+import { syncPalette } from "./palette";
+import { renderBookInfo } from "./book-info";
+import { Appearance } from "./appearance";
 import { Footnotes } from "./footnotes";
 import { Illustrations } from "./illustrations";
 import { TextActions } from "./text-actions";
+import { ContextCard, type Origin } from "./context";
 import { Surface, type Destination as SurfaceDestination } from "./surface";
 import { translate, type Label, type Language } from "./strings";
 
@@ -17,7 +21,7 @@ interface ViewState {
   sidebar: Sidebar;
   search?: { query: string; submitted: boolean };
 }
-type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1; lastScan?: boolean };
+type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1; lastScan?: boolean; returning?: boolean };
 const vscode = acquireVsCodeApi();
 const saved = vscode.getState();
 const language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
@@ -39,42 +43,37 @@ const searchButton = byId<HTMLButtonElement>("search-button");
 const bookmarksButton = byId<HTMLButtonElement>("bookmarks-button");
 const addBookmark = byId<HTMLButtonElement>("add-bookmark");
 const copyBookmarks = byId<HTMLButtonElement>("copy-bookmarks");
+const openBookmarks = byId<HTMLButtonElement>("open-bookmarks");
 const bookmarkStatus = byId("bookmarks-status");
 const bookmarkList = byId("bookmarks-list");
-const appearanceButton = byId<HTMLButtonElement>("appearance-button");
 const focusButton = byId<HTMLButtonElement>("focus-button");
 const leaveFocus = byId<HTMLButtonElement>("leave-focus");
 const jumpButton = byId<HTMLButtonElement>("jump-button");
 const jumpDialog = byId<HTMLDialogElement>("jump-dialog");
 const jumpNumber = byId<HTMLInputElement>("jump-number");
 const jumpPercent = byId<HTMLInputElement>("jump-percent");
-const appearance = byId("appearance");
+const appearance = new Appearance(t, updateAppearance);
 const searchInput = byId<HTMLInputElement>("search-input");
-if (typeof saved?.search?.query === "string") searchInput.value = saved.search.query.slice(0, searchInput.maxLength);
+if (typeof saved?.search?.query === "string") searchInput.value = searchPrefix(saved.search.query, searchInput.maxLength);
 const searchStatus = byId("search-status");
 const matchStatus = byId("match-status");
 const searchResults = byId("search-results");
 const prev = byId<HTMLButtonElement>("previous");
 const next = byId<HTMLButtonElement>("next");
 const back = byId<HTMLButtonElement>("back");
+const returnToText = byId<HTMLButtonElement>("return-to-text");
 const progress = byId<HTMLProgressElement>("progress-bar");
 const notice = byId("notice");
-const theme = byId<HTMLSelectElement>("theme");
-const font = byId<HTMLSelectElement>("font");
-const fontFamily = byId<HTMLInputElement>("font-family");
-const fontFamilyLabel = byId("font-family-label");
-const size = byId<HTMLInputElement>("size");
-const spacing = byId<HTMLInputElement>("spacing");
-const publisher = byId<HTMLInputElement>("publisher");
 const narrow = matchMedia("(max-width: 750px)");
 
 let surface: Surface;
 let textActions: TextActions;
+let context: ContextCard;
 let book: BookInfo;
 let prefs = defaults;
 let sidebarMode: Sidebar = saved?.sidebar === "contents" || saved?.sidebar === "search" || saved?.sidebar === "bookmarks" || saved?.sidebar === "closed"
   ? saved.sidebar
-  : narrow.matches ? "closed" : "contents";
+  : "closed";
 let display: Destination | undefined;
 let requested: Destination | undefined;
 let requestId = 0;
@@ -84,7 +83,7 @@ let activeSearch = "";
 let restoreSearch = saved?.search?.submitted === true && Boolean(searchInput.value.trim());
 let searching = false;
 let lastPosition = position(saved?.position);
-let backStack: Position[] = [];
+const backStack: { position: Position; excerpt?: Origin["excerpt"] }[] = [];
 let delayedSave: ReturnType<typeof setTimeout> | undefined;
 let scrollFrame = 0;
 let previousScrollPosition = 0;
@@ -118,8 +117,8 @@ function state(): void {
   });
 }
 
-function capturePosition(): Position | undefined {
-  const current = surface.capture();
+function capturePosition(resuming = false): Position | undefined {
+  const current = surface.capture(resuming);
   if (!current) return;
   if (display?.occurrence !== undefined) current.occurrence = display.occurrence;
   return current;
@@ -127,7 +126,7 @@ function capturePosition(): Position | undefined {
 
 function savePosition(immediate = false): void {
   if (requested) return;
-  const current = capturePosition();
+  const current = capturePosition(true);
   if (!current) return;
   lastPosition = current;
   state();
@@ -160,12 +159,17 @@ function updateProgress(): void {
     scans.update(index);
     updateNavigation();
   }
+  const pages = surface.pages;
+  const fallback = prefs.pagination === "pages" && !pages.active && !scans && !surface.vertical &&
+    !surface.chapterAt(display.path)?.viewport;
   const label = scans ? scans.label(scans.index) + " / " + scans.buttons.length :
-    status(display) + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
+    pages.active ? status(display) + "  ·  " + (pages.index + 1) + " / " + pages.count :
+    status(display) + (fallback ? "  ·  " + t("scroll") : "") + (percent === undefined ? "" : "  ·  " + Math.floor(percent) + "%");
   const current = byId("progress");
   if (current.textContent !== label) {
     current.textContent = label;
-    jumpButton.setAttribute("aria-label", t("goTo") + " · " + label);
+    jumpButton.title = fallback ? t("goTo") + " · " + t("scrollFallback") : t("goTo");
+    jumpButton.setAttribute("aria-label", jumpButton.title + " · " + label);
   }
   progress.hidden = percent === undefined;
   progress.value = percent ?? 0;
@@ -182,6 +186,7 @@ function scroll(): void {
     previousScrollPosition = current;
     if (display && sidebarMode === "contents") updateToc(display);
     updateProgress();
+    if (prefs.pagination === "pages") updateNavigation();
     if (!resyncLayout) savePosition();
   });
 }
@@ -265,7 +270,12 @@ function updateToc(location: SectionLocation): void {
 
 function setSidebar(mode: Sidebar): void {
   sidebarMode = mode;
-  sidebar.hidden = mode === "closed";
+  const hidden = mode === "closed";
+  if (sidebar.hidden !== hidden && display && !requested && !frame.hidden && !narrow.matches) {
+    // Two toggles can fit in a single frame. The browser may clamp the scroll
+    // offset even when ResizeObserver sees no net change to the frame width.
+    preserveLayout(() => { sidebar.hidden = hidden; });
+  } else sidebar.hidden = hidden;
   byId("contents-area").hidden = mode !== "contents";
   byId("search-area").hidden = mode !== "search";
   byId("bookmarks-area").hidden = mode !== "bookmarks";
@@ -287,54 +297,31 @@ function closeSidebar(): void {
   button.focus();
 }
 
-function setAppearance(open: boolean): void {
-  appearance.hidden = !open;
-  appearanceButton.setAttribute("aria-expanded", String(open));
-}
-
-function renderControls(): void {
-  theme.value = prefs.theme;
-  font.value = prefs.font;
-  fontFamily.value = prefs.customFont ?? "";
-  fontFamilyLabel.hidden = prefs.font !== "custom" || fontFamily.disabled;
-  size.value = String(prefs.size);
-  spacing.value = String(prefs.spacing);
-  publisher.checked = prefs.publisherStyles;
-  byId<HTMLOutputElement>("size-value").value = prefs.size + "%";
-  byId<HTMLOutputElement>("spacing-value").value = prefs.spacing.toFixed(2);
-  document.body.dataset.theme = prefs.theme;
-}
-
-function updateLayoutControls(fixed: boolean): void {
-  byId("size-label").textContent = t(fixed ? "zoom" : "size");
-  for (const field of [font, fontFamily, spacing, publisher]) {
-    field.disabled = fixed;
-    field.title = fixed ? t("fixedTypography") : "";
-  }
-  fontFamilyLabel.hidden = fixed || prefs.font !== "custom";
-}
-
 function preserveLayout(change: () => void): void {
   const savedPosition = requested ? undefined : lastPosition ?? surface.capture();
   resyncLayout = true;
   surface.preserveLayout(change, savedPosition);
   requestAnimationFrame(() => {
     resyncLayout = false;
+    updateNavigation();
     scroll();
   });
 }
 
-function updateAppearance(value: unknown): void {
+function updateAppearance(value: Preferences, zoomOnly = false): void {
   prefs = preferences(value);
   matchStatus.textContent = "";
   preserveLayout(() => {
-    renderControls();
-    surface.apply(prefs);
+    appearance.render(prefs);
+    if (!zoomOnly) syncPalette();
+    if (zoomOnly) surface.zoomTo(prefs.size);
+    else surface.apply(prefs);
+    appearance.setVertical(surface.vertical);
   });
   vscode.postMessage({ type: "preferences", value: prefs });
 }
 
-function adjacent(direction: number): SectionLocation | undefined {
+function adjacent(direction: number): Section | undefined {
   const current = requested ?? display;
   const origin = current ? indices.get(sectionKey(current)) : undefined;
   if (origin === undefined) return;
@@ -360,7 +347,8 @@ function turnAtEdge(direction: -1 | 1, fromWheel = false): boolean {
   if (!neighbor) return false;
   const { path, occurrence } = neighbor;
   const position = direction < 0 ? { path, occurrence, offset: 0, fraction: 1 } : undefined;
-  loadChapter({ path, occurrence, position, wheelDirection: fromWheel ? direction : undefined });
+  loadChapter({ path, occurrence, position, focus: !fromWheel && document.activeElement === frame,
+    wheelDirection: fromWheel ? direction : undefined });
   return true;
 }
 
@@ -372,14 +360,24 @@ function wheel(direction: -1 | 1, atEdge: boolean): boolean {
     return atEdge;
   }
   lastWheelTurn = undefined;
+  if (atEdge && !requested && surface.pages.turn(direction)) {
+    lastWheelTurn = { direction, time: now };
+    return true;
+  }
   return atEdge && turnAtEdge(direction, true);
 }
 
 function updateNavigation(): void {
   const scans = !requested && !frame.hidden ? surface.scans : undefined;
-  prev.disabled = !adjacent(-1) && !(scans && scans.index > 0);
-  next.disabled = !adjacent(1) && !(scans && scans.index < scans.buttons.length - 1);
-  back.hidden = backStack.length === 0;
+  const pages = !requested && !frame.hidden && surface.pages.active ? surface.pages : undefined;
+  prev.disabled = !adjacent(-1) && !(scans && scans.index > 0) && !(pages && pages.index > 0);
+  next.disabled = !adjacent(1) && !(scans && scans.index < scans.buttons.length - 1) && !(pages && pages.index < pages.count - 1);
+  const selection = !!backStack.at(-1)?.excerpt;
+  back.hidden = !backStack.length || selection;
+  returnToText.hidden = !selection && (leaveFocus.hidden || !backStack.length);
+  const label = t(selection ? "returnToText" : "back");
+  returnToText.lastChild!.textContent = label;
+  returnToText.title = label;
   jumpButton.disabled = !display || !!requested || frame.hidden;
   focusButton.disabled = jumpButton.disabled;
   addBookmark.disabled = !display || !!requested || frame.hidden || bookmarks.length >= maxBookmarks;
@@ -389,6 +387,7 @@ function loadChapter(destination: Destination, replace = false): void {
   const key = sectionKey(destination);
   if (!indices.has(key)) return;
   textActions.close();
+  context.close();
   frame.contentDocument?.getSelection()?.removeAllRanges();
   if (!destination.hit) {
     browsingSearch = undefined;
@@ -398,10 +397,12 @@ function loadChapter(destination: Destination, replace = false): void {
   illustrations.close(false);
   footnotes.close(false);
   if (!requested && display && sectionKey(display) === key && !replace && !frame.hidden) {
+    if (destination.returning) backStack.pop();
     display = destination;
     if (!surface.jump(destination)) matchStatus.textContent = t("matchUnavailable");
     updateToc(destination);
     updateProgress();
+    updateNavigation();
     savePosition(true);
     if (destination.focus) surface.focus(destination);
     return;
@@ -427,9 +428,10 @@ function loadChapter(destination: Destination, replace = false): void {
 }
 
 function showChapter(chapter: Chapter, destination: Destination): void {
+  if (destination.returning) backStack.pop();
   display = destination;
   requested = undefined;
-  const shown = surface.show(chapter, prefs, book.language, destination);
+  const shown = surface.show(chapter, prefs, book.language, destination, book.rtl);
   if (destination.lastScan && surface.scans) {
     surface.jump({ position: surface.scanPosition(surface.scans.buttons.length - 1) });
   }
@@ -440,7 +442,8 @@ function showChapter(chapter: Chapter, destination: Destination): void {
   requestAnimationFrame(() => {
     if (display === destination) prefetchNeighbor(1);
   });
-  updateLayoutControls(Boolean(chapter.viewport || chapter.scanCount));
+  appearance.setFixed(Boolean(chapter.viewport || chapter.scanCount));
+  appearance.setVertical(surface.vertical);
   stage.setAttribute("aria-busy", "false");
   if (!shown) matchStatus.textContent = t("matchUnavailable");
   message.hidden = true;
@@ -459,10 +462,10 @@ retryChapter.addEventListener("click", () => {
   if (!requested && display) loadChapter({ ...display, focus: true }, true);
 });
 
-function rememberPosition(): void {
-  const previous = !requested && capturePosition();
+function rememberPosition(origin?: Origin): void {
+  const previous = !requested && (origin?.position ?? capturePosition(true));
   if (previous) {
-    backStack.push(previous);
+    backStack.push({ position: previous, excerpt: origin?.excerpt });
     if (backStack.length > 32) backStack.shift();
     updateNavigation();
   }
@@ -485,7 +488,10 @@ function navigateFromSidebar(destination: Destination, keepSidebar = false): voi
   loadChapter({ ...destination, focus: dismiss });
 }
 
-function navigate(direction: number): boolean {
+function navigate(direction: -1 | 1): boolean {
+  if (!requested && !frame.hidden && surface.pages.active) {
+    return surface.pages.turn(direction) || turnAtEdge(direction);
+  }
   if (!requested && !frame.hidden && surface.scans) {
     const index = surface.scanIndex() + direction;
     if (surface.scans.buttons[index]) {
@@ -496,7 +502,9 @@ function navigate(direction: number): boolean {
   const destination = adjacent(direction);
   if (!destination) return false;
   const focus = document.activeElement === frame;
-  loadChapter({ path: destination.path, occurrence: destination.occurrence, focus, lastScan: direction < 0 });
+  const { path, occurrence } = destination;
+  const position = direction < 0 && !destination.fixed ? { path, occurrence, offset: 0, fraction: 1 } : undefined;
+  loadChapter({ path, occurrence, position, focus, lastScan: direction < 0 });
   return true;
 }
 
@@ -506,9 +514,10 @@ function jumpToScan(index: number): void {
 }
 
 function setFocusReading(active: boolean): void {
-  setAppearance(false);
+  appearance.close();
   document.body.toggleAttribute("data-focus", active);
   leaveFocus.hidden = !active;
+  updateNavigation();
   if (active) frame.focus({ preventScroll: true });
   else focusButton.focus({ preventScroll: true });
 }
@@ -576,7 +585,7 @@ function key(event: KeyboardEvent): void {
     event.stopPropagation();
     const source = event.currentTarget as Document;
     const selection = source === document ? "" : source.getSelection()?.toString() ?? "";
-    const query = selection.replace(/\s+/gu, " ").trim().slice(0, searchInput.maxLength);
+    const query = searchPrefix(selection.replace(/\s+/gu, " ").trim(), searchInput.maxLength);
     if (query) {
       searchInput.value = query;
       clearSearchIfChanged();
@@ -591,12 +600,9 @@ function key(event: KeyboardEvent): void {
   }
   if (footnotes.open) return;
   if (event.key === "Escape") {
-    if (!leaveFocus.hidden) {
-      setFocusReading(false);
-    } else if (!appearance.hidden) {
-      setAppearance(false);
-      appearanceButton.focus();
-    } else closeSidebar();
+    if (appearance.open) appearance.close(true);
+    else if (!leaveFocus.hidden) setFocusReading(false);
+    else closeSidebar();
     return;
   }
   if (event.currentTarget === document || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -655,8 +661,9 @@ function appendHits(hits: SearchHit[]): void {
 
 function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "bookmarks" }>["status"]): void {
   bookmarks = entries;
-  copyBookmarks.hidden = entries.length === 0;
-  const keepFocus = bookmarkList.contains(document.activeElement);
+  copyBookmarks.hidden = openBookmarks.hidden = entries.length === 0;
+  const focusedRow = document.activeElement?.closest("li");
+  const focusIndex = focusedRow ? Array.from(bookmarkList.children).indexOf(focusedRow) : -1;
   const list = document.createDocumentFragment();
   for (const bookmark of bookmarks) {
     const item = document.createElement("li");
@@ -695,7 +702,10 @@ function showBookmarks(entries: Bookmark[], result?: Extract<ToReader, { type: "
   bookmarkStatus.hidden = !label;
   bookmarkStatus.textContent = label ? t(label) : "";
   updateNavigation();
-  if (keepFocus) (bookmarkList.querySelector("button") ?? addBookmark).focus();
+  if (focusIndex >= 0) {
+    const row = bookmarkList.children[focusIndex] ?? bookmarkList.lastElementChild;
+    (row?.querySelector("button") ?? addBookmark).focus();
+  }
 }
 
 contentsButton.addEventListener("click", () => setSidebar(sidebarMode === "contents" ? "closed" : "contents"));
@@ -705,40 +715,27 @@ searchButton.addEventListener("click", () => {
 });
 bookmarksButton.addEventListener("click", () => setSidebar(sidebarMode === "bookmarks" ? "closed" : "bookmarks"));
 copyBookmarks.addEventListener("click", () => vscode.postMessage({ type: "copyBookmarks" }));
+openBookmarks.addEventListener("click", event => {
+  if (event.isTrusted) vscode.postMessage({ type: "openBookmarks" });
+});
 addBookmark.addEventListener("click", () => {
   const saved = !requested && capturePosition();
   if (saved) vscode.postMessage({ type: "saveBookmark", position: saved, label: surface.bookmarkLabel(saved) });
 });
-appearanceButton.addEventListener("click", () => setAppearance(appearance.hidden));
-document.addEventListener("pointerdown", (event) => {
-  const target = event.target as Node;
-  if (!appearance.contains(target) && !appearanceButton.contains(target)) setAppearance(false);
-}, { passive: true });
 document.addEventListener("keydown", key);
 
 prev.addEventListener("click", () => navigate(-1));
 next.addEventListener("click", () => navigate(1));
-back.addEventListener("click", () => {
-  const target = backStack.pop();
-  if (target) loadChapter({ path: target.path, occurrence: target.occurrence, position: target, focus: true });
+function goBack(): void {
+  // Consume the history entry only once its chapter actually opens.
+  if (requested?.returning) return;
+  const target = backStack.at(-1);
+  if (target && narrow.matches && leaveFocus.hidden && sidebarMode !== "closed") setSidebar("closed");
+  if (target) loadChapter({ path: target.position.path, occurrence: target.position.occurrence, ...target, focus: true, returning: true });
   updateNavigation();
-});
-for (const control of [theme, font, size, spacing, publisher]) {
-  control.addEventListener("input", () => updateAppearance({
-    theme: theme.value, font: font.value, size: size.valueAsNumber, spacing: spacing.valueAsNumber,
-    publisherStyles: publisher.checked, customFont: prefs.customFont,
-  }));
 }
-function applyFontFamily(): void {
-  if (prefs.font === "custom" && fontFamily.value !== (prefs.customFont ?? "")) {
-    updateAppearance({ ...prefs, customFont: fontFamily.value });
-  }
-}
-fontFamily.addEventListener("change", applyFontFamily);
-fontFamily.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.isComposing) applyFontFamily();
-});
-byId("reset").addEventListener("click", () => updateAppearance(defaults));
+back.addEventListener("click", goBack);
+returnToText.addEventListener("click", goBack);
 tocFilter.addEventListener("input", () => {
   const list = toc.firstElementChild;
   if (list) byId("toc-filter-status").hidden = matchesContents(list, tocFilter.value.trim().normalize("NFKC").toLowerCase());
@@ -827,7 +824,8 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         if (index > 0) author.append(", ");
         author.append(item);
       }
-      for (const button of [...Object.values(sidebarButtons), appearanceButton]) button.disabled = false;
+      renderBookInfo(book, t);
+      for (const button of [...Object.values(sidebarButtons), appearance.button]) button.disabled = false;
       if (book.rtl) {
         document.querySelector(".previous-arrow")!.textContent = "›";
         document.querySelector(".next-arrow")!.textContent = "‹";
@@ -839,14 +837,21 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         bookmarkStatus.textContent = t("bookmarkReadFailed");
       }
       prefs = preferences(data.preferences);
-      renderControls();
+      appearance.render(prefs);
+      syncPalette();
       let resume = lastPosition;
       if (!resume || !indices.has(sectionKey({ path: resume.path }))) resume = position(data.position);
       if (resume && !indices.has(sectionKey({ path: resume.path }))) resume = undefined;
       if (resume && !indices.has(sectionKey(resume))) delete resume.occurrence;
       const start = resume ?? book.sections.find((section) => section.linear);
-      if (start) loadChapter({ path: start.path, occurrence: start.occurrence, position: resume });
       setSidebar(sidebarMode);
+      if (start) {
+        const first = data.initial;
+        if (first?.chapter.path === start.path && first.occurrence === start.occurrence) {
+          warmedNeighbors.set(sectionKey(start), first.chapter);
+        }
+        loadChapter({ path: start.path, occurrence: start.occurrence, position: resume });
+      }
       break;
     }
     case "chapter": {
@@ -864,6 +869,10 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       }
       break;
     }
+    case "contextHits":
+    case "contextDone":
+      context.receive(data);
+      break;
     case "searchHits":
       if (data.id === searchId && searching) appendHits(data.hits);
       break;
@@ -882,6 +891,10 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
     case "textCopied":
       textActions.finish(data.id, data.success ? "copied" : "copyFailed");
       break;
+    case "bookmarksOpened":
+      bookmarkStatus.hidden = false;
+      bookmarkStatus.textContent = t(data.success ? "bookmarksOpened" : "openBookmarksFailed");
+      break;
     case "bookmarksCopied":
       bookmarkStatus.hidden = false;
       bookmarkStatus.textContent = t(data.success ? "bookmarksCopied" : "copyBookmarksFailed");
@@ -891,7 +904,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       if (data.code === "search" && data.id === searchId) {
         searching = false;
         searchStatus.textContent = detail;
-      } else if (data.id === undefined || (data.code === "chapter" && data.id === requestId)) {
+      } else if (data.id === undefined || ((data.code === "chapter" || data.code === "chapterLimit") && data.id === requestId)) {
         const canRetry = data.code === "chapter" && requested !== undefined;
         if (requested) display = requested;
         requested = undefined;
@@ -909,6 +922,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         if (display) updateToc(display);
         if (book) {
           updateNavigation();
+          if (data.code === "chapterLimit" && display?.focus) (next.disabled ? contentsButton : next).focus();
           restoreVisibleSearch();
         }
       }
@@ -931,8 +945,8 @@ void Surface.create(frame, language, {
     else illustrations.show(image, opener);
   },
   dismiss: () => {
-    setAppearance(false);
-    if (narrow.matches && sidebarMode !== "closed") setSidebar("closed");
+    appearance.close();
+    if (leaveFocus.hidden && narrow.matches && sidebarMode !== "closed") setSidebar("closed");
   },
   link: (link, noteOpener) => {
     if (noteOpener && typeof link !== "string") footnotes.show(link, noteOpener, surface.chapterAt(link.path));
@@ -940,10 +954,35 @@ void Surface.create(frame, language, {
   },
 }).then((created) => {
   surface = created;
+  context = new ContextCard(frame, surface, {
+    t, size: () => prefs.size,
+    send: message => vscode.postMessage(message),
+    source: hit => {
+      const find = (entries: TocEntry[]): string | undefined => {
+        for (const entry of entries) {
+          if (entry.target && !entry.target.fragment && sectionKey(entry.target) === sectionKey(hit)) return entry.label;
+          const child = find(entry.children);
+          if (child) return child;
+        }
+      };
+      const label = find(book.toc);
+      return label ? status(hit) + "  ·  " + label : status(hit);
+    },
+    follow: (hit, origin) => {
+      rememberPosition(origin);
+      browsingSearch = undefined;
+      const text = hit.excerpt.slice(hit.matchStart, hit.matchStart + hit.matchLength);
+      loadChapter({ path: hit.path, occurrence: hit.occurrence, hit: { block: hit.block, text }, focus: true });
+    },
+  });
   textActions = new TextActions(frame, surface, t, (message) => {
     if (!display || requested || frame.hidden) return;
     if ("position" in message && display.occurrence !== undefined) message.position.occurrence = display.occurrence;
     vscode.postMessage(message);
+  }, (origin, anchor) => {
+    if (!display || requested || frame.hidden) return;
+    if (display.occurrence !== undefined) origin.position.occurrence = display.occurrence;
+    context.show(origin, anchor);
   });
   const resize = new ResizeObserver(() => {
     if (book && !frame.hidden) preserveLayout(() => surface.resize());
@@ -951,6 +990,7 @@ void Surface.create(frame, language, {
   resize.observe(stage);
   new MutationObserver(() => {
     if (book && prefs.theme === "auto") {
+      syncPalette();
       preserveLayout(() => surface.apply(prefs));
       footnotes.refreshAppearance();
     }

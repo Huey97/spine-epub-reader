@@ -14,7 +14,16 @@ function attr(value: string): string {
 }
 
 const icons = {
-  contents: "M3 4h18v16H3z M9 4v16",
+  contents: "M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h9",
+  appearance: "M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0",
+  reading: "M3 19 9.5 4h1L17 19M5.5 14h9M2 19h4m8 0h5M19 5v5m-2.5-2.5h5",
+  book: "M12 6Q8 3 2 4v14q6-1 10 2 4-3 10-2V4q-6-1-10 2v14",
+  plus: "M4 12h16M12 4v16",
+  minus: "M4 12h16",
+  close: "M5 5l14 14M5 19 19 5",
+  reset: "M4 5v6h6M4 11a8 8 0 1 1 2 6",
+  check: "M5 12l4.5 4.5L19 7",
+  document: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Zm0 0v5h5M9 12h6M9 16h4",
   search: "M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0 M15.2 15.2 21 21",
   bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z",
   copy: "M9 8h10a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z M15 5V4a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1",
@@ -45,58 +54,86 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
   <script src="${attr(js)}" nonce="${nonce}" defer></script>
 </head>
 <body>
-  <header class="toolbar">
-    <div class="toolbar-nav" aria-label="${t("contents")}">
-      <button id="contents-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("contents")}" title="${t("contents")}" disabled>
-        ${icon("contents")}<span class="tool-label">${t("contents")}</span>
-      </button>
-      <button id="search-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("searchBook")}" title="${t("searchBook")}" disabled>
-        ${icon("search")}<span class="tool-label">${t("search")}</span>
-      </button>
-      <button id="bookmarks-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("bookmarks")}" title="${t("bookmarks")}" disabled>
-        ${icon("bookmark")}<span class="tool-label">${t("bookmarks")}</span>
-      </button>
+  <header class="reader-header">
+    <div class="toolbar">
+      <div class="toolbar-nav" aria-label="${t("contents")}">
+        <button id="contents-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("contents")}" title="${t("contents")}" disabled>
+          ${icon("contents")}<span class="tool-label">${t("contents")}</span>
+        </button>
+        <button id="search-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("searchBook")}" title="${t("searchBook")}" disabled>
+          ${icon("search")}<span class="tool-label">${t("search")}</span>
+        </button>
+        <button id="bookmarks-button" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="${t("bookmarks")}" title="${t("bookmarks")}" disabled>
+          ${icon("bookmark")}<span class="tool-label">${t("bookmarks")}</span>
+        </button>
+      </div>
+      <div class="book-meta">
+        <strong id="book-title"></strong>
+        <span id="book-author"></span>
+      </div>
     </div>
-    <div class="book-meta">
-      <strong id="book-title"></strong>
-      <span id="book-author"></span>
-    </div>
+      <button type="button" id="return-to-text" hidden>${icon("back")}${t("returnToText")}</button>
     <div class="toolbar-settings">
       <button id="appearance-button" type="button" aria-controls="appearance" aria-expanded="false" aria-label="${t("appearance")}" title="${t("appearance")}" disabled>
-        <span class="type-icon" aria-hidden="true">Aa</span><span class="tool-label">${t("appearance")}</span>
+        ${icon("appearance")}<span class="tool-label">${t("appearance")}</span>
       </button>
       <button id="focus-button" type="button" aria-label="${t("focusReading")}" title="${t("focusReading")}" disabled>${icon("focus")}</button>
+      <button id="leave-focus" type="button" aria-label="${t("exitFocus")}" title="${t("exitFocus")}" hidden>${icon("exit")}</button>
     </div>
   </header>
-  <button id="leave-focus" type="button" aria-label="${t("exitFocus")}" title="${t("exitFocus")}" hidden>${icon("exit")}</button>
   <section id="appearance" class="appearance" aria-label="${t("appearance")}" hidden>
-    <label>${t("theme")}
-      <select id="theme">
-        <option value="auto">${t("auto")}</option><option value="light">${t("light")}</option>
-        <option value="sepia">${t("sepia")}</option><option value="dark">${t("dark")}</option>
-      </select>
-    </label>
-    <label>${t("font")}
-      <select id="font">
-        <option value="book">${t("bookFont")}</option><option value="serif">${t("serif")}</option>
-        <option value="sans">${t("sans")}</option>
-        <option value="custom">${t("customFont")}</option>
-      </select>
-    </label>
-    <label id="font-family-label" hidden>${t("fontFamily")}
-      <input id="font-family" type="text" maxlength="${maxFontFamilyLength}" placeholder="${t("installedFont")}" autocomplete="off" spellcheck="false">
-    </label>
-    <label><span id="size-label">${t("size")}</span>
-      <input id="size" type="range" min="75" max="200" step="5">
-      <output id="size-value" for="size"></output>
-    </label>
-    <label>${t("spacing")}
-      <input id="spacing" type="range" min="1.35" max="2.15" step="0.05">
-      <output id="spacing-value" for="spacing"></output>
-    </label>
-    <div class="appearance-bottom">
-      <label for="publisher"><input id="publisher" type="checkbox"> ${t("publisher")}</label>
-      <button id="reset" type="button">${t("reset")}</button>
+    <div class="size-block">
+      <div class="size-row">
+        <label for="size" id="size-label">${t("size")}</label>
+        <output id="size-value" for="size"></output>
+      </div>
+      <div class="size-controls">
+        <button id="size-down" type="button" aria-label="${t("smaller")}" title="${t("smaller")}">${icon("minus")}</button>
+        <input id="size" type="range" min="75" max="200" step="5">
+        <button id="size-up" type="button" aria-label="${t("larger")}" title="${t("larger")}">${icon("plus")}</button>
+      </div>
+    </div>
+    <div id="font" role="group" aria-label="${t("font")}">
+      <button type="button" data-font="reading">${icon("reading")}${t("readingFont")}</button>
+      <button type="button" data-font="book">${icon("book")}${t("bookFont")}</button>
+      <button type="button" data-font="serif">${t("serif")}</button>
+      <button type="button" data-font="sans">${t("sans")}</button>
+      <button type="button" data-font="custom">${t("customFont")}</button>
+      <label id="font-family-label" hidden>${t("fontFamily")}
+        <input id="font-family" type="text" maxlength="${maxFontFamilyLength}" placeholder="${t("installedFont")}" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <div id="theme" role="group" aria-label="${t("theme")}">
+      ${(["auto", "light", "sepia", "dark"] as const).map((theme) =>
+        `<button type="button" data-theme="${theme}" title="${t(theme)}" aria-label="${t(theme)}">
+          <span class="swatch">${icon("check")}</span>${t(theme === "auto" ? "followEditor" : theme)}
+        </button>`).join("")}
+    </div>
+    <div class="layout-row">
+      <button type="button" id="layout-button" aria-expanded="false" aria-controls="layout-options">${t("layout")}${icon("up")}</button>
+      <button type="button" id="reset">${icon("reset")}${t("reset")}</button>
+      <button type="button" id="close-appearance" title="${t("close")}" aria-label="${t("close")}">${icon("close")}</button>
+    </div>
+    <div id="layout-options" hidden>
+      <div class="spacing-controls">
+        <div class="spacing-row">
+          <label for="spacing">${t("spacing")}</label>
+          <output id="spacing-value" for="spacing"></output>
+          <button type="button" id="spacing-auto">${icon("check")}${t("autoSpacing")}</button>
+        </div>
+        <input id="spacing" type="range" min="1.35" max="2.15" step="0.05">
+      </div>
+      <div id="measure" role="group" aria-label="${t("measure")}">
+        ${t("measure")}
+        <button type="button" data-measure="narrow">${t("narrow")}</button>
+        <button type="button" data-measure="balanced">${t("balanced")}</button>
+        <button type="button" data-measure="wide">${t("wide")}</button>
+      </div>
+      <div id="pagination" role="group" aria-label="${t("pagination")}">
+        <button type="button" data-pagination="scroll" title="${t("scrollHint")}">${t("scroll")}</button>
+        <button type="button" data-pagination="pages" title="${t("pagesHint")}">${t("pages")}</button>
+      </div>
+      <label for="publisher">${t("publisher")}<input id="publisher" type="checkbox"></label>
     </div>
   </section>
   <div class="workspace">
@@ -106,6 +143,12 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
         <button id="close-sidebar" type="button" aria-label="${t("closeSidebar")}" title="${t("closeSidebar")}">×</button>
       </div>
       <div id="contents-area">
+        <details id="book-info">
+          <summary>${icon("book")}${t("bookInfo")}${icon("up")}</summary>
+          <h3 id="book-info-title"></h3>
+          <p id="book-info-authors"></p>
+          <dl id="book-info-fields"></dl>
+        </details>
         <form id="publisher-pages" hidden>
           <label for="publisher-page">${t("bookPage")}</label>
           <select id="publisher-page"></select>
@@ -125,7 +168,10 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       </div>
       <div id="bookmarks-area" hidden>
         <button id="add-bookmark" type="button" disabled>${t("addBookmark")}</button>
-        <button id="copy-bookmarks" type="button" hidden>${t("copyBookmarks")}</button>
+        <div class="bookmark-actions">
+          <button id="copy-bookmarks" type="button" hidden>${t("copyBookmarks")}</button>
+          <button id="open-bookmarks" type="button" hidden aria-label="${t("openBookmarks")}" title="${t("openBookmarksHint")}">${icon("document")}</button>
+        </div>
         <p id="bookmarks-status" role="status" hidden></p>
         <p id="bookmarks-empty">${t("noBookmarks")}</p>
         <ol id="bookmarks-list"></ol>
@@ -141,8 +187,30 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
         <button type="button" id="copy-block" aria-label="${t("copyBlock")}" title="${t("copyBlock")}">${icon("copy")}</button>
         <button type="button" id="save-excerpt">${icon("bookmark")}${t("saveExcerpt")}</button>
         <button type="button" id="copy-markdown">${icon("copy")}${t("copyMarkdown")}</button>
+        <button type="button" id="look-back" aria-controls="context-card">${t("lookBack")}</button>
         <span id="text-status" role="status"></span>
       </div>
+      <section id="context-card" role="dialog" aria-label="${t("lookup")}" hidden>
+        <header>
+          <strong dir="auto" id="context-query"></strong>
+          <div>
+            <button type="button" id="context-before">${t("earlier")}</button>
+            <button type="button" id="context-after">${t("later")}</button>
+          </div>
+          <button type="button" id="context-close" aria-label="${t("close")}">×</button>
+        </header>
+        <div id="context-reading" tabindex="0" role="status" aria-atomic="true">
+          <div id="context-source" dir="auto"></div>
+          <p id="context-passage" dir="auto"></p>
+          <small id="context-info"></small>
+        </div>
+        <footer hidden>
+          <button type="button" id="context-prev" aria-label="${t("previousPassage")}">‹</button>
+          <span id="context-count"></span>
+          <button type="button" id="context-next" aria-label="${t("nextPassage")}">›</button>
+          <button type="button" id="context-open">${t("openPassage")} <span aria-hidden="true">↗</span></button>
+        </footer>
+      </section>
       <p id="match-status" role="status" aria-atomic="true"></p>
     </main>
   </div>
