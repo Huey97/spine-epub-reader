@@ -1699,70 +1699,182 @@ test("Chapter arrow shortcuts preserve sidebar focus and work in the reading are
   assert.equal(state.messages.filter((entry) => entry.type === "chapter" && entry.path === paths.second).length, 1);
 });
 
-test("A prefetched chapter renders on wheel turn without another host chapter request", async (t) => {
-  const { page, text, state } = await browserReader(t, { prefetch: true, delay: 1500 });
-  await text.locator("#start").evaluate(() => scrollTo(0, document.documentElement.scrollHeight - innerHeight));
-  await page.waitForFunction((path) => document.documentElement.dataset.prefetched === path, paths.second, { timeout: 2000 });
-  const box = await page.locator("#chapter").boundingBox();
-  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
-  await page.mouse.wheel(0, 160);
-  await text.locator("#examples").waitFor({ timeout: 1200 });
+async function atChapterEnd(page, text, remaining = 0) {
+  await text.locator("#start").evaluate((_, left) => {
+    scrollTo(0, document.documentElement.scrollHeight - innerHeight - left);
+  }, remaining);
+  const box = await page.locator("#stage").boundingBox();
+  await page.mouse.move(box.x + box.width * .65, box.y + box.height / 2);
+  return box.height;
+}
+
+// Measure the actual documents in stage coordinates. An instant whole-frame
+// replacement or a blank loading page cannot satisfy this assertion.
+async function checkJoin(page, amount) {
+  await page.waitForFunction(pixels => {
+    const stage = document.querySelector("#stage");
+    const visible = [...stage.querySelectorAll("iframe:not([inert])")];
+    const first = visible.find(f => f.contentDocument.getElementById("start"));
+    const second = visible.find(f => f.contentDocument.getElementById("examples"));
+    if (!first || !second) return false;
+    const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+    return Math.abs(stage.getBoundingClientRect().top - a.top - pixels) <= 1 &&
+      Math.abs(a.bottom - b.top) <= 1 && first.contentWindow.scrollY > 0 && second.contentWindow.scrollY === 0;
+  }, amount, { timeout: 2200 });
+}
+
+test("A single wheel event carries its unused pixels into pre-rendered text and reverses in place", async t => {
+  const input = await Epub.open(await fixtureBytes(), "boundary");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input, prefetch: true, delay: 1500 });
+  const height = await atChapterEnd(page, text, 37);
+  await page.waitForFunction(() => {
+    const cached = document.querySelector("#stage iframe[inert]");
+    return cached?.contentDocument.getElementById("examples");
+  });
+  await page.evaluate(() => {
+    window.lastLine = document.querySelector("#chapter").contentDocument.body.lastElementChild;
+    window.nextTitle = document.querySelector("#stage iframe[inert]").contentDocument.querySelector("h1");
+  });
+  await page.mouse.wheel(0, 197);
+  await checkJoin(page, 160);
+  const visibleText = await page.evaluate(() => [window.lastLine, window.nextTitle].map(node => {
+    const inner = node.getBoundingClientRect();
+    const frame = node.ownerDocument.defaultView.frameElement;
+    const y = frame.getBoundingClientRect().top + inner.top;
+    return node.isConnected && document.elementFromPoint(frame.getBoundingClientRect().left + 100, y + 1) === frame;
+  }));
+  assert.deepEqual(visibleText, [true, true]);
+  await page.mouse.wheel(0, 95);
+  await checkJoin(page, 255);
+  await page.mouse.wheel(0, -60);
+  await checkJoin(page, 195);
+  await page.mouse.wheel(0, Math.round(height * .6) - 195);
+  await text.locator("#examples").waitFor();
+  await page.mouse.wheel(0, -Math.round(height * .6));
+  await text.locator("#start").waitFor();
+  await page.waitForFunction(() => document.querySelector("#stage iframe[inert]")?.contentDocument.contains(window.nextTitle));
+  assert.equal(await page.evaluate(() => document.querySelector("#chapter").contentDocument.contains(window.lastLine)), true);
   assert.deepEqual(state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path), [paths.first]);
   assert.deepEqual(state.errors, []);
 });
 
-test("Wheel scrolling preloads the next page, crosses once, and returns to the previous page end", async (t) => {
+test("A late chapter keeps the current page, accumulates wheel deltas and reuses it on return", async t => {
   const { page, text, state } = await browserReader(t, { delay: 250 });
-  const chapterBox = await page.locator("#chapter").boundingBox();
-  await page.mouse.move(chapterBox.x + chapterBox.width / 2, chapterBox.y + chapterBox.height / 2);
-  await page.mouse.wheel(0, 100000);
-  await page.waitForFunction(() => {
-    const scrolling = document.querySelector("#chapter").contentDocument.scrollingElement;
-    return scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop <= 2;
-  });
+  const height = await atChapterEnd(page, text);
   await page.waitForFunction(() => document.querySelector("#progress-bar").value >= 24);
   assert.ok(state.messages.some(({ type, path }) => type === "prefetchChapter" && path === paths.second));
-  assert.equal(state.messages.filter(({ type }) => type === "chapter").length, 1);
-
   await page.mouse.wheel(0, 120);
   await page.mouse.wheel(0, 120);
+  assert.ok(await text.locator("#start").count());
+  await checkJoin(page, 240);
+  await page.mouse.wheel(0, height - 240);
   await text.locator("#examples").waitFor();
-  assert.equal(state.messages.filter(({ type, path }) => type === "chapter" && path === paths.second).length, 1);
   assert.equal(await page.getByRole("button", { name: "Previous page" }).isEnabled(), true);
   assert.equal(await page.getByRole("button", { name: "Next page" }).isEnabled(), true);
-
-  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -180);
+  await checkJoin(page, height - 180);
+  await page.mouse.wheel(0, -(height - 180));
   await text.locator("#start").waitFor();
   assert.ok(await text.locator("html").evaluate((root) => root.scrollHeight - root.clientHeight - scrollY <= 2));
+  assert.deepEqual(state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path), [paths.first, paths.second]);
   assert.deepEqual(state.errors, []);
 });
 
-test("A continuing wheel gesture crosses only one page until it pauses or reverses", async (t) => {
-  const { page, text, state } = await browserReader(t);
-  await text.locator("#start").click();
-  await page.keyboard.press("End");
-  await page.waitForFunction(() => {
-    const scrolling = document.querySelector("#chapter").contentDocument.scrollingElement;
-    return scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop <= 2;
-  });
-  const { x, y, width, height } = await page.locator("#chapter").boundingBox();
-  await page.mouse.move(x + width / 2, y + height / 2);
-  for (const delta of [160, 120, 96, 72, 54, 42, 34, 25, 19, 14, 10, 7, 4, 2, 1]) {
-    await page.mouse.wheel(0, delta);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  await text.locator("#examples").waitFor();
-  const chapters = () => state.messages.filter(({ type }) => type === "chapter").map(({ path }) => path);
-  assert.deepEqual(chapters(), [paths.first, paths.second]);
-
+test("Turning around while waiting for a remote chapter cancels the crossing", async t => {
+  const { page, text, state } = await browserReader(t, { delay: 280 });
+  await atChapterEnd(page, text);
+  await page.mouse.wheel(0, 100);
   await page.mouse.wheel(0, -120);
-  await text.locator("#start").waitFor();
-  await page.mouse.wheel(0, 120);
+  await page.waitForFunction(() => {
+    const root = document.querySelector("#chapter").contentDocument.scrollingElement;
+    return root.scrollHeight - root.clientHeight - root.scrollTop > 100;
+  });
+  await page.waitForTimeout(330);
+  assert.equal(await page.locator("#stage").getAttribute("aria-busy"), "false");
+  assert.equal(await text.locator("#start").count(), 1);
+  assert.equal(state.position.path, paths.first);
+  assert.deepEqual(state.errors, []);
+});
+
+test("One continuous gesture can cross a short chapter into a repeated spine entry without replacing the screen", async t => {
+  const input = await Epub.open(await fixtureBytes(repeatedSpineEntries()), "continuous-repeat");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input, prefetch: true });
+  const height = await atChapterEnd(page, text);
+  await page.waitForFunction(() => document.querySelector("#stage iframe[inert]")?.contentDocument.getElementById("examples"));
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 90);
   await text.locator("#examples").waitFor();
-  await new Promise((resolve) => setTimeout(resolve, 220));
-  await page.mouse.wheel(0, 120);
-  await text.locator("#fixed-heading").waitFor();
-  assert.deepEqual(chapters(), [paths.first, paths.second, paths.first, paths.second, paths.fixed]);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 90);
+  await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("spine-test-state")).position?.occurrence === 2);
+  await text.locator("#start").waitFor();
+  assert.ok(await page.locator("#stage iframe").count() <= 3);
+  await page.locator("#bookmarks-button").click();
+  await page.locator("#add-bookmark").click();
+  assert.equal(state.bookmarks[0].position.occurrence, 2);
+  await page.locator("#bookmarks-button").click();
+  await page.locator("#chapter").hover();
+  await page.mouse.wheel(0, -Math.ceil(height * .85));
+  await text.locator("#examples").waitFor();
+  assert.deepEqual(state.errors, []);
+});
+
+test("Clicking text in the lower half of a chapter join saves the excerpt in that chapter", async t => {
+  const input = await Epub.open(await fixtureBytes(), "flow-selection");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input, prefetch: true });
+  await atChapterEnd(page, text);
+  await page.mouse.wheel(0, 250);
+  await checkJoin(page, 250);
+  const point = await page.evaluate(() => {
+    const frame = [...document.querySelectorAll("#stage iframe")].find(f => f.contentDocument.getElementById("examples"));
+    const line = frame.contentDocument.querySelector("h1");
+    const r = line.getBoundingClientRect(), box = frame.getBoundingClientRect();
+    return { x: box.left + r.left + 32, y: box.top + r.top + r.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
+  await text.locator("#examples").waitFor();
+  await text.locator("h1").evaluate(node => getSelection().selectAllChildren(node));
+  const action = page.locator("#save-excerpt");
+  await action.waitFor();
+  const box = await action.boundingBox();
+  assert.ok(Math.abs(box.y - point.y) < 115, JSON.stringify({ point, box }));
+  await action.click();
+  await page.waitForFunction(() => document.querySelector("#text-status").textContent);
+  assert.equal(state.bookmarks.length, 1);
+  assert.equal(state.bookmarks[0].position.path, paths.second);
+  assert.match(state.bookmarks[0].label, /WAL/);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Flowing chapters retain a nested scrollport, respond to small trackpad deltas and switch to Pages", async t => {
+  const entries = testEntries({ extra: '<pre id="inner" style="max-height:80px;overflow:auto">' + 'abc\n'.repeat(50) + '</pre>' });
+  entries[paths.second] = entries[paths.second].replace("</body>", "<p>日志与恢复</p>".repeat(60) + "</body>");
+  const input = await Epub.open(await fixtureBytes(entries), "flow-keys");
+  t.after(() => input.dispose());
+  const { page, text, state } = await browserReader(t, { book: input, prefetch: true });
+  const height = await atChapterEnd(page, text);
+  await page.waitForFunction(() => document.querySelector("#stage iframe[inert]")?.contentDocument.getElementById("examples"));
+  await text.locator("#inner").hover();
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction(() => document.querySelector("#chapter").contentDocument.getElementById("inner").scrollTop > 0);
+  assert.equal(await page.locator("#stage iframe:not([inert])").count(), 1);
+  const stage = await page.locator("#stage").boundingBox();
+  await page.mouse.click(stage.x + 20, stage.y + 100);
+  await text.locator("body").evaluate(body => {
+    for (let i = 0; i < 100; i++) body.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: .5 }));
+  });
+  await checkJoin(page, 50);
+  await page.keyboard.press("ArrowDown");
+  await checkJoin(page, 90);
+  await page.keyboard.press("PageDown");
+  await text.locator("#examples").waitFor();
+  assert.ok(Math.abs(await text.locator("html").evaluate(() => scrollY) - (90 - height * .1)) <= 1);
+  await page.locator("#appearance-button").click();
+  await page.locator("#layout-button").click();
+  await page.locator('#pagination [data-pagination="pages"]').click();
+  await page.waitForFunction(() => document.querySelector("#chapter").contentDocument.documentElement.hasAttribute("data-spine-pages"));
+  assert.equal(await page.locator("#stage iframe").count(), 1);
   assert.deepEqual(state.errors, []);
 });
 

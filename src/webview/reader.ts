@@ -2,6 +2,7 @@ import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, s
 import { syncPalette } from "./palette";
 import { renderBookInfo } from "./book-info";
 import { Appearance } from "./appearance";
+import { ChapterFlow, type Pane } from "./flow";
 import { Footnotes } from "./footnotes";
 import { Illustrations } from "./illustrations";
 import { TextActions } from "./text-actions";
@@ -21,14 +22,14 @@ interface ViewState {
   sidebar: Sidebar;
   search?: { query: string; submitted: boolean };
 }
-type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1; lastScan?: boolean; returning?: boolean };
+type Destination = Target & SurfaceDestination & { focus?: boolean; wheelDirection?: -1 | 1; pixels?: number; lastScan?: boolean; returning?: boolean };
 const vscode = acquireVsCodeApi();
 const saved = vscode.getState();
 const language = document.documentElement.lang === "zh-CN" ? "zh-CN" : "en";
 const t = (key: Label) => translate(key, language as Language);
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const frame = byId<HTMLIFrameElement>("chapter");
+let frame = byId<HTMLIFrameElement>("chapter");
 const stage = byId("stage");
 const message = byId("message");
 const messageText = byId("message-text");
@@ -97,6 +98,12 @@ const indices = new Map<string, number>();
 const mainOrdinals = new Map<string, number>();
 const tocButtons = new Map<string, { fragment?: string; button: HTMLButtonElement }[]>();
 const warmedNeighbors = new Map<string, Chapter | undefined>();
+const flow = new ChapterFlow(direction => adjacent(direction, display), activatePane);
+const preparing = new Map<string, Promise<boolean>>();
+const scheduled = new Set<string>();
+let layoutId = 0;
+let lastMotion = 0;
+let warmTimer = 0;
 const sidebarButtons = { contents: contentsButton, search: searchButton, bookmarks: bookmarksButton };
 const illustrations = new Illustrations();
 const footnotes = new Footnotes({
@@ -182,7 +189,10 @@ function scroll(): void {
     // The iframe may clamp its scroll position before the stage resize observer runs.
     if (requested || surface.layoutPending) return;
     const current = surface.scrollPosition;
-    if (!resyncLayout && current !== previousScrollPosition) prefetchNeighbor(current < previousScrollPosition ? -1 : 1);
+    if (!resyncLayout && current !== previousScrollPosition) {
+      lastMotion = performance.now();
+      prefetchNeighbor(current < previousScrollPosition ? -1 : 1);
+    }
     previousScrollPosition = current;
     if (display && sidebarMode === "contents") updateToc(display);
     updateProgress();
@@ -299,10 +309,12 @@ function closeSidebar(): void {
 
 function preserveLayout(change: () => void): void {
   const savedPosition = requested ? undefined : lastPosition ?? surface.capture();
+  resetFlow();
   resyncLayout = true;
   surface.preserveLayout(change, savedPosition);
   requestAnimationFrame(() => {
     resyncLayout = false;
+    if (display && !requested) startFlow();
     updateNavigation();
     scroll();
   });
@@ -321,8 +333,7 @@ function updateAppearance(value: Preferences, zoomOnly = false): void {
   vscode.postMessage({ type: "preferences", value: prefs });
 }
 
-function adjacent(direction: number): Section | undefined {
-  const current = requested ?? display;
+function adjacent(direction: number, current = requested ?? display): Section | undefined {
   const origin = current ? indices.get(sectionKey(current)) : undefined;
   if (origin === undefined) return;
   for (let index = origin + direction; index >= 0 && index < book.sections.length; index += direction) {
@@ -331,30 +342,178 @@ function adjacent(direction: number): Section | undefined {
   }
 }
 
-function prefetchNeighbor(direction: -1 | 1): void {
-  if (document.hidden || frame.hidden || requested || !surface.nearEdge(direction)) return;
+function resetFlow(): void {
+  ++layoutId;
+  clearTimeout(warmTimer);
+  preparing.clear();
+  scheduled.clear();
+  flow.reset();
+}
+
+function startFlow(): void {
+  if (!display || frame.hidden || requested) return;
+  if (surface.canFlow) flow.reset({ frame, surface, location: display });
+  const epoch = layoutId;
+  requestAnimationFrame(() => {
+    if (epoch !== layoutId) return;
+    prefetchNeighbor(1);
+    if (surface.canFlow) prefetchNeighbor(-1);
+  });
+  // Long chapters often take longer to lay out than a fast fling takes to
+  // reach the edge. Use quiet reading time even far from the next chapter.
+  clearTimeout(warmTimer);
+  warmTimer = window.setTimeout(() => {
+    if (epoch === layoutId && surface.canFlow) {
+      prefetchNeighbor(1, true);
+      prefetchNeighbor(-1, true);
+    }
+  }, 350);
+}
+
+function prefetchNeighbor(direction: -1 | 1, idle = false): void {
+  if (document.hidden || frame.hidden || requested || (!idle && !surface.nearEdge(direction))) return;
   const neighbor = adjacent(direction);
-  if (!neighbor) return;
+  if (!neighbor || flow.has(neighbor)) return;
   const key = sectionKey(neighbor);
+  const chapter = warmedNeighbors.get(key);
+  if (chapter) scheduleLayout(neighbor, chapter);
   if (warmedNeighbors.has(key)) return;
   warmedNeighbors.set(key, undefined);
   vscode.postMessage({ type: "prefetchChapter", id: requestId, path: neighbor.path, occurrence: neighbor.occurrence });
 }
 
-function turnAtEdge(direction: -1 | 1, fromWheel = false): boolean {
+function scheduleLayout(location: SectionLocation, chapter: Chapter): void {
+  const epoch = layoutId;
+  const key = sectionKey(location);
+  if (!surface.canFlow || chapter.viewport || chapter.scanCount || preparing.has(key) || scheduled.has(key) || flow.has(location)) return;
+  scheduled.add(key);
+  const run = () => {
+    if (epoch !== layoutId) return;
+    if (requested || document.hidden || warmedNeighbors.get(key) !== chapter) {
+      scheduled.delete(key);
+      return;
+    }
+    // Do not move an expensive reflow into the middle of a wheel gesture.
+    if (chapter.markup.length > 16_384 && performance.now() - lastMotion < 100) {
+      setTimeout(run, 110);
+      return;
+    }
+    scheduled.delete(key);
+    void preparePane(location, chapter);
+  };
+  requestIdleCallback(run, { timeout: 150 });
+}
+
+function preparePane(location: SectionLocation, chapter: Chapter): Promise<boolean> {
+  if (flow.has(location)) return Promise.resolve(true);
+  const key = sectionKey(location);
+  const existing = preparing.get(key);
+  if (existing) return existing;
+  const epoch = layoutId;
+  const nextFrame = document.createElement("iframe");
+  nextFrame.setAttribute("sandbox", "allow-same-origin");
+  nextFrame.title = frame.title;
+  nextFrame.inert = true;
+  frame.after(nextFrame);
+  const task = createSurface(nextFrame).then(nextSurface => {
+    if (epoch !== layoutId || warmedNeighbors.get(key) !== chapter) return false;
+    try {
+      nextSurface.show(chapter, prefs, book.language, {}, book.rtl);
+      if (nextSurface.canFlow) {
+        flow.add({ frame: nextFrame, surface: nextSurface, location });
+        return true;
+      }
+    } catch {
+      // Release any partial render. Explicit navigation can still retry it.
+    }
+    nextSurface.clear();
+    return false;
+  }).then(ready => {
+    if (!ready) nextFrame.remove();
+    return ready;
+  });
+  preparing.set(key, task);
+  return task;
+}
+
+function activatePane(pane: Pane): void {
+  const focused = document.activeElement === frame;
+  textActions.close();
+  context.close();
+  footnotes.close(false);
+  illustrations.close(false);
+  frame = pane.frame;
+  surface = pane.surface;
+  display = pane.location;
+  textActions.bind(frame, surface);
+  context.bind(frame, surface);
+  if (focused) frame.focus({ preventScroll: true });
+  previousScrollPosition = surface.scrollPosition;
+  lastWheelTurn = undefined;
+  browsingSearch = undefined;
+  searchResults.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+  matchStatus.textContent = "";
+  notice.hidden = !surface.chapterAt(display.path)?.omittedImages;
+  const keep = [adjacent(-1), adjacent(1)].flatMap(section => section ? [sectionKey(section)] : []);
+  flow.retain(keep);
+  for (const key of warmedNeighbors.keys()) if (!keep.includes(key)) {
+    warmedNeighbors.delete(key);
+    preparing.delete(key);
+  }
+  updateToc(display);
+  updateProgress();
+  updateNavigation();
+  savePosition(true);
+  prefetchNeighbor(-1);
+  prefetchNeighbor(1);
+}
+
+function turnAtEdge(direction: -1 | 1, fromWheel = false, pixels?: number): boolean {
   if (requested) return true;
   const neighbor = adjacent(direction);
   if (!neighbor) return false;
   const { path, occurrence } = neighbor;
   const position = direction < 0 ? { path, occurrence, offset: 0, fraction: 1 } : undefined;
   loadChapter({ path, occurrence, position, focus: !fromWheel && document.activeElement === frame,
-    wheelDirection: fromWheel ? direction : undefined });
+    wheelDirection: fromWheel ? direction : undefined, pixels });
   return true;
 }
 
-function wheel(direction: -1 | 1, atEdge: boolean): boolean {
+function wheel(source: HTMLIFrameElement, direction: -1 | 1, atEdge: boolean, pixels?: number): boolean {
   const now = performance.now();
-  // A stream of same-direction deltas can outlast a short page, so wait for a pause between events.
+  if (pixels !== undefined && surface.canFlow) {
+    if (requested?.pixels !== undefined) {
+      if (requested.wheelDirection === direction) {
+        requested.pixels += pixels;
+        return true;
+      }
+      // Turning back before a remote chapter arrives cancels just that turn.
+      ++requestId;
+      requested = undefined;
+      stage.setAttribute("aria-busy", "false");
+      message.hidden = true;
+      updateNavigation();
+    }
+    if (requested) return true;
+    lastMotion = now;
+    if (flow.move(pixels)) {
+      context.close();
+      textActions.place();
+      return true;
+    }
+    const distance = surface.distanceToEdge(direction);
+    if (Math.abs(pixels) > distance && adjacent(direction)) {
+      if (distance > 0) surface.scrollToOffset(direction > 0 ? surface.flowExtent : 0);
+      return turnAtEdge(direction, true, pixels - direction * distance);
+    }
+    // Chromium can keep dispatching the rest of a gesture to the old frame.
+    if (source !== frame) {
+      surface.scrollToOffset(surface.scrollPosition + pixels);
+      return true;
+    }
+    return false;
+  }
+  // Only discrete pages, scans and special layouts need a gesture lock.
   if (lastWheelTurn?.direction === direction && now - lastWheelTurn.time < 180) {
     lastWheelTurn.time = now;
     return atEdge;
@@ -386,6 +545,7 @@ function updateNavigation(): void {
 function loadChapter(destination: Destination, replace = false): void {
   const key = sectionKey(destination);
   if (!indices.has(key)) return;
+  if (!destination.pixels) flow.align();
   textActions.close();
   context.close();
   frame.contentDocument?.getSelection()?.removeAllRanges();
@@ -421,13 +581,32 @@ function loadChapter(destination: Destination, replace = false): void {
   message.hidden = !frame.hidden;
   updateNavigation();
   setTimeout(() => {
-    if (requestId === id && requested) message.hidden = false;
+    if (requestId === id && requested && !destination.pixels) message.hidden = false;
   }, 160);
   const { path, occurrence } = destination;
   vscode.postMessage(occurrence === undefined ? { type: "chapter", path, id } : { type: "chapter", path, occurrence, id });
 }
 
 function showChapter(chapter: Chapter, destination: Destination): void {
+  if (destination.pixels && surface.canFlow && !chapter.viewport && !chapter.scanCount && display) {
+    // A fast scroll can outrun prefetch. Keep the old text visible and apply
+    // the outstanding motion only once the matching document is ready.
+    requested = destination;
+    const key = sectionKey(destination);
+    warmedNeighbors.set(key, chapter);
+    void preparePane(destination, chapter).then(ready => {
+      if (requested !== destination) return;
+      requested = undefined;
+      stage.setAttribute("aria-busy", "false");
+      message.hidden = true;
+      updateNavigation();
+      if (!ready || !flow.move(destination.pixels!)) {
+        showChapter(chapter, { ...destination, pixels: undefined });
+      }
+    });
+    return;
+  }
+  resetFlow();
   if (destination.returning) backStack.pop();
   display = destination;
   requested = undefined;
@@ -439,9 +618,7 @@ function showChapter(chapter: Chapter, destination: Destination): void {
   lastWheelTurn = destination.wheelDirection === undefined ? undefined :
     { direction: destination.wheelDirection, time: performance.now() };
   warmedNeighbors.clear();
-  requestAnimationFrame(() => {
-    if (display === destination) prefetchNeighbor(1);
-  });
+  startFlow();
   appearance.setFixed(Boolean(chapter.viewport || chapter.scanCount));
   appearance.setVertical(surface.vertical);
   stage.setAttribute("aria-busy", "false");
@@ -608,6 +785,14 @@ function key(event: KeyboardEvent): void {
   if (event.currentTarget === document || event.altKey || event.ctrlKey || event.metaKey) return;
   const target = event.target as Element;
   const direction = pageKeyDirection(event);
+  if (flow.crossing && !requested && !target.closest?.("a[href], button, summary, input, select, textarea")) {
+    const step = direction ?? (event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : undefined);
+    if (step && surface.canScrollText(target, step) && flow.move(step * (direction ? frame.clientHeight * .9 : 40))) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "Home" || event.key === "End") flow.align();
+  }
   if (direction !== undefined) {
     if (target.closest?.("a[href], button:not([data-spine-scan]), summary") ||
         event.key === " " && target.closest?.("[data-spine-scan]")) return;
@@ -866,6 +1051,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
       const key = sectionKey(data);
       if (!requested && data.id === requestId && data.path === data.chapter.path && warmedNeighbors.has(key)) {
         warmedNeighbors.set(key, data.chapter);
+        scheduleLayout({ path: data.path, occurrence: data.occurrence }, data.chapter);
       }
       break;
     }
@@ -909,6 +1095,7 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
         if (requested) display = requested;
         requested = undefined;
         if (!leaveFocus.hidden) setFocusReading(false);
+        resetFlow();
         surface.clear();
         frame.hidden = true;
         byId("progress").textContent = "";
@@ -933,26 +1120,33 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
 
 byId("close-sidebar").addEventListener("click", closeSidebar);
 
-void Surface.create(frame, language, {
-  scroll,
-  wheel,
-  key,
-  image: (id, index) => {
-    if (display) vscode.postMessage({ type: "image", id, index, path: display.path, occurrence: display.occurrence });
-  },
-  inspect: (image, opener) => {
-    if (requested || illustrations.open || jumpDialog.open || footnotes.open) image.release?.();
-    else illustrations.show(image, opener);
-  },
-  dismiss: () => {
-    appearance.close();
-    if (leaveFocus.hidden && narrow.matches && sidebarMode !== "closed") setSidebar("closed");
-  },
-  link: (link, noteOpener) => {
-    if (noteOpener && typeof link !== "string") footnotes.show(link, noteOpener, surface.chapterAt(link.path));
-    else followLink(link);
-  },
-}).then((created) => {
+function createSurface(target: HTMLIFrameElement): Promise<Surface> {
+  return Surface.create(target, language, {
+    scroll: () => { if (frame === target) scroll(); },
+    wheel: (direction, atEdge, pixels) => wheel(target, direction, atEdge, pixels),
+    key,
+    image: (id, index) => {
+      if (display) vscode.postMessage({ type: "image", id, index, path: display.path, occurrence: display.occurrence });
+    },
+    inspect: (image, opener) => {
+      if (requested || illustrations.open || jumpDialog.open || footnotes.open) image.release?.();
+      else illustrations.show(image, opener);
+    },
+    dismiss: () => {
+      appearance.close();
+      if (leaveFocus.hidden && narrow.matches && sidebarMode !== "closed") setSidebar("closed");
+    },
+    link: (link, noteOpener) => {
+      if (noteOpener && typeof link !== "string") footnotes.show(link, noteOpener, surface.chapterAt(link.path));
+      else followLink(link);
+    },
+  }).then(created => {
+    flow.listen(target);
+    return created;
+  });
+}
+
+void createSurface(frame).then((created) => {
   surface = created;
   context = new ContextCard(frame, surface, {
     t, size: () => prefs.size,
@@ -998,4 +1192,11 @@ void Surface.create(frame, language, {
   vscode.postMessage({ type: "ready" });
 });
 window.addEventListener("pagehide", () => { if (surface && book) savePosition(true); });
-document.addEventListener("visibilitychange", () => { if (document.hidden && surface && book) savePosition(true); });
+document.addEventListener("visibilitychange", () => {
+  if (!surface || !book) return;
+  if (document.hidden) savePosition(true);
+  else {
+    prefetchNeighbor(1);
+    prefetchNeighbor(-1);
+  }
+});

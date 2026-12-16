@@ -32,8 +32,9 @@ export class ContextCard {
   private hits: ContextHit[] = [];
   private index = 0;
   private anchor?: Range;
+  private events?: AbortController;
 
-  constructor(private readonly frame: HTMLIFrameElement, private readonly surface: Surface, private readonly options: Options) {
+  constructor(private frame: HTMLIFrameElement, private surface: Surface, private readonly options: Options) {
     this.before.onclick = () => this.look(-1);
     this.after.onclick = () => this.look(1);
     this.prev.onclick = () => this.step(-1);
@@ -50,13 +51,7 @@ export class ContextCard {
     };
     document.addEventListener("pointerdown", dismiss, true);
     document.addEventListener("focusin", dismiss, true);
-    const doc = frame.contentDocument!;
-    doc.addEventListener("pointerdown", dismiss, true);
-    doc.addEventListener("selectionchange", () => {
-      if (this.origin && doc.getSelection()?.toString() !== this.origin.excerpt.label) this.close();
-    });
-    doc.addEventListener("scroll", () => { if (this.origin) this.close(true); }, { capture: true, passive: true });
-    frame.contentWindow!.addEventListener("resize", () => { if (this.origin) this.place(); });
+    this.bind(frame, surface);
     this.card.addEventListener("keydown", event => {
       if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === "Escape" || (event.key === "Tab" && event.shiftKey && event.target === this.before)) this.close(true);
@@ -66,6 +61,21 @@ export class ContextCard {
       event.preventDefault();
       event.stopPropagation();
     });
+  }
+
+  bind(frame: HTMLIFrameElement, surface: Surface): void {
+    this.events?.abort();
+    this.events = new AbortController();
+    const { signal } = this.events;
+    this.frame = frame;
+    this.surface = surface;
+    const doc = frame.contentDocument!;
+    doc.addEventListener("pointerdown", () => this.close(), { capture: true, signal });
+    doc.addEventListener("selectionchange", () => {
+      if (this.origin && doc.getSelection()?.toString() !== this.origin.excerpt.label) this.close();
+    }, { signal });
+    doc.addEventListener("scroll", () => { if (this.origin) this.close(true); }, { capture: true, passive: true, signal });
+    frame.contentWindow!.addEventListener("resize", () => { if (this.origin) this.place(); }, { signal });
   }
 
   show(origin: Origin, anchor: Range): void {
@@ -159,7 +169,8 @@ export class ContextCard {
     if (!this.anchor) return;
     const box = this.surface.selectionBounds(this.anchor);
     const scale = this.surface.textScale;
-    const top = box.top * scale, bottom = box.bottom * scale;
+    const offset = this.frame.getBoundingClientRect().top - this.frame.parentElement!.getBoundingClientRect().top;
+    const top = offset + box.top * scale, bottom = offset + box.bottom * scale;
     const width = this.frame.clientWidth, height = this.frame.clientHeight;
     const above = top > height - bottom;
     const room = (above ? top : height - bottom) - 16;

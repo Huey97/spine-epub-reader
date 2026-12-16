@@ -208,6 +208,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     let generation = 0;
     let loadingChapter = false;
     let warmingChapter = false;
+    let pendingWarm: (SectionLocation & { id: number; generation: number }) | undefined;
     let readingImage = false;
     let pendingImage: (Extract<FromReader, { type: "image" }> & { generation: number }) | undefined;
     let requestedChapter: (SectionLocation & { id: number; generation: number }) | undefined;
@@ -281,6 +282,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
         generation++;
         pendingImage = undefined;
         requestedChapter = undefined;
+        pendingWarm = undefined;
         latestFootnote = -1;
         searchController?.abort();
         contextRequest?.controller.abort();
@@ -311,23 +313,27 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
             break;
           case "chapter":
             if (typeof message.path !== "string" || !book.has(message.path, message.occurrence) || !Number.isSafeInteger(message.id)) return;
+            pendingWarm = undefined;
             requestedChapter = { path: message.path, occurrence: message.occurrence, id: message.id, generation: requestGeneration };
             await pumpChapters(book);
             break;
           case "prefetchChapter":
-            if (warmingChapter || loadingChapter || typeof message.path !== "string" ||
+            if (loadingChapter || typeof message.path !== "string" ||
                 !Number.isSafeInteger(message.id) || !book.has(message.path, message.occurrence)) return;
+            // A short chapter can be close to both edges. Serialize reads and
+            // keep just the latest waiting neighbor, with priority for real jumps.
+            pendingWarm = { path: message.path, occurrence: message.occurrence, id: message.id, generation: requestGeneration };
+            if (warmingChapter) return;
             warmingChapter = true;
             try {
-              const { id, path, occurrence } = message;
-              const chapter = await book.chapter(path, occurrence);
-              // Let readers turn immediately when the upcoming chapter fits in a
-              // small Webview buffer. Large chapters stay cached in the host.
-              if (!loadingChapter && chapterWeight(chapter) <= maxPrefetchBytes) {
-                reply({ type: "prefetchedChapter", id, path, occurrence, chapter });
+              while (pendingWarm && !disposed && !loadingChapter) {
+                const { id, path, occurrence, generation: owner } = pendingWarm;
+                pendingWarm = undefined;
+                const chapter = await book.chapter(path, occurrence).catch(() => undefined);
+                if (chapter && !loadingChapter && chapterWeight(chapter) <= maxPrefetchBytes) {
+                  post({ type: "prefetchedChapter", id, path, occurrence, chapter }, owner);
+                }
               }
-            } catch {
-              // The normal chapter request will report unavailable content.
             } finally {
               warmingChapter = false;
             }

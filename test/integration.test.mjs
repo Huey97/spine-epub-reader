@@ -316,12 +316,22 @@ test("VS Code mouse scrolling crosses a page edge in both directions",
     const reader = await readerFrame(page);
     const text = reader.frameLocator("#chapter");
     await text.locator("#start").evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-    const box = await reader.locator("#chapter").boundingBox();
+    const box = await reader.locator("#stage").boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.wheel(0, 160);
+    await reader.waitForFunction(() => {
+      const stage = document.querySelector("#stage");
+      const frames = [...stage.querySelectorAll("iframe:not([inert])")];
+      const first = frames.find(frame => frame.contentDocument.getElementById("start"));
+      const second = frames.find(frame => frame.contentDocument.getElementById("examples"));
+      if (!first || !second) return false;
+      const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+      return Math.abs(a.bottom - b.top) < 2 && Math.abs(stage.getBoundingClientRect().top - a.top - 160) < 2;
+    });
+    await page.mouse.wheel(0, Math.round(box.height) - 160);
     await text.locator("#examples").waitFor();
     await reader.getByRole("button", { name: "Previous page", exact: true }).waitFor();
-    await page.mouse.wheel(0, -160);
+    await page.mouse.wheel(0, -Math.round(box.height));
     await text.locator("#start").waitFor();
     assert.ok(await text.locator("html").evaluate((root) => root.scrollHeight - root.clientHeight - scrollY <= 2));
   },

@@ -39,7 +39,7 @@ Vous voilà au chapitre 3. Que désignait déjà le mot *journal* au chapitre 1 
 2. Pour en savoir plus, cliquez sur **Open passage**. Revenez avec **Back to selection**. Même si le mot figure deux fois dans le paragraphe, Spine surligne celui que vous aviez choisi.
 3. Si cette phrase vous suffit, appuyez sur **Échap** et poursuivez votre lecture. Vos résultats de recherche et vos signets restent en place.
 
-- **Ouvrez le livre et commencez à lire.** La table des matières se déplie à la demande. Spine prépare les chapitres voisins au fil du défilement. L’extension pèse environ 240 Kio.
+- **Ouvrez le livre et commencez à lire.** La table des matières se déplie à la demande. Spine prépare les chapitres voisins au fil du défilement. L’extension pèse environ 243 Kio.
 - **Lisez confortablement en écran partagé.** Le mode Reading associe une police à empattements pour l’alphabet latin à des caractères adaptés au chinois, au japonais et au coréen. L’interligne suit la langue. L’icône des curseurs permet de voir vos réglages sur la page en cours. Les blocs de code et les tableaux larges défilent horizontalement dans leur cadre.
 - **Emportez un exemple dans l’éditeur.** Copiez tout un bloc de code, enregistrez un extrait ou collez-le en Markdown dans vos notes avec le titre du livre et le chapitre.
 - **Tout se passe sur l’hôte d’extensions de VS Code.** Spine n’envoie aucune donnée de télémétrie sur vos lectures et ne transmet pas vos recherches à un service externe.
@@ -111,7 +111,7 @@ Si un chapitre figure plusieurs fois dans l’ordre de lecture de l’EPUB, Spin
 
 Spine lit d’abord l’index du livre, puis charge les chapitres et leurs ressources à la demande. Il ouvre les fichiers **EPUB 2 et 3 sans DRM** jusqu’à **1 024 Mio (1 Gio)** sur disque. La limite reste de **160 Mio** sur les systèmes de fichiers virtuels qui transmettent le fichier entier à l’hôte d’extensions. Les chapitres se lisent en défilement et le zoom est disponible pour les mises en page fixes simples à une page. Pour les chapitres ordinaires, les ressources intégrées sont limitées à **20 Mio**. Le bouton **View illustration** ouvre individuellement les images matricielles locales au-delà de cette limite. Dans les chapitres simples composés uniquement de grandes images verticales ou presque carrées, Spine peut les charger au fil du défilement si elles sont au moins trois et que leurs dimensions sont indiquées. Leur rang dans le chapitre peut différer du numéro de page imprimé. Chaque image est limitée à **12 Mio**. Spine ne propose pas de reconnaissance de caractères (OCR). La lecture en vis-à-vis concerne les textes redistribuables. Les doubles pages fixes définies par l’éditeur, l’audio, la vidéo et les Media Overlays ne sont pas pris en charge.
 
-À l’approche du bord de la page, Spine prépare le chapitre voisin. Un geste de défilement continu dans le même sens sur le pavé tactile fait passer au plus un chapitre. Pour reprendre à la fin de la page précédente, franchissez le bord en défilant en sens inverse. En cas d’échec du chargement, réessayez depuis le volet de lecture ou passez à la page suivante.
+**Faites défiler le texte d’un chapitre à l’autre.** Pour les textes horizontaux à mise en page adaptable, le dernier paragraphe et le titre du chapitre suivant peuvent apparaître sur le même écran. Remontez un peu pour relire le paragraphe précédent. Spine prépare la mise en page des chapitres voisins et en garde au maximum trois ouverts dans le volet de lecture. Un chapitre volumineux ou une connexion lente peuvent occasionner une courte attente. Le mode Pages, les textes verticaux, les pages numérisées, les mises en page fixes et les chapitres avec leur propre zone de défilement conservent leur mode de navigation. Si le chargement échoue, réessayez ou passez au chapitre suivant.
 
 Les livres s’ouvrent en lecture seule. L’hôte d’extensions de VS Code conserve la progression, les signets et les préférences d’apparence. Spine bloque les scripts du livre et les contenus distants intégrés. Si vous activez un lien externe HTTP ou HTTPS, il s’ouvre dans votre navigateur. L’extension ne collecte aucune donnée de télémétrie.
 
@@ -129,13 +129,13 @@ Mesures effectuées avec VS Code 1.106.3 sur une machine Linux x64, à partir d�
 
 | Lecteur | De l’ouverture rapide (Quick Open) au décodage de la première illustration |
 | --- | ---: |
-| **Spine 0.7.0** | **366 ms** |
-| Zovo EPUB Viewer | 651 ms |
-| Office Viewer | 2 998 ms |
+| **Spine 0.7.1** | **400 ms** |
+| Zovo EPUB Viewer | 666 ms |
+| Office Viewer | 2 841 ms |
 
-Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **101 ms en médiane et de 133 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#070-性能对照)
+Sur 10 changements de chapitre dans Spine, le délai jusqu’au décodage de l’image était de **142 ms en médiane et de 165 ms au 95ᵉ centile (P95)**. Le test de la première illustration a été exécuté une fois par lecteur, avec des profils VS Code distincts sur la même machine. [Protocole et résultats des tests](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#071-性能对照)
 
-Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **322 à 328 ms** pour Zovo, de **328 à 384 ms** pour Spine et de **671 à 710 ms** pour Office Viewer. [Livres de test publics et mesures](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#daisy-公开样书复测)
+Zovo a décodé la couverture le plus rapidement sur les trois petits livres de test DAISY. Chaque livre a été ouvert cinq fois dans chaque lecteur. Selon le livre, le temps médian jusqu’au décodage de la couverture allait de **278 à 299 ms** pour Zovo, de **332 à 386 ms** pour Spine et de **668 à 679 ms** pour Office Viewer. [Livres de test publics et mesures](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#071-性能对照)
 
 Lors d’un test distinct sous Node.js avec l’EPUB illustré, le premier lot de résultats de recherche est apparu en **0,2 ms en médiane** et la recherche intégrale a pris **16,4 ms en médiane** sur 12 exécutions. Ces mesures portent sur le moteur EPUB. [Script de mesure](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 

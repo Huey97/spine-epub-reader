@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Scroll through chapter boundaries in reflowable horizontal text. The final paragraph and the next heading can share the viewport. Reverse direction without losing your place.
+- Lay out nearby chapters in isolated documents during idle time. Keep at most three chapter views and carry unused wheel motion across the boundary, including when loading over a remote connection.
+- Keep dedicated navigation for paginated text, vertical writing, scans, fixed pages and publisher scroll areas.
+
 ## 0.7.0
 
 - Select a term and choose **Look back** to read up to three earlier passages in place. Choose **Later** to look ahead. Open a passage and use **Back to selection** to return to the word you selected, even when it appears twice in one paragraph.

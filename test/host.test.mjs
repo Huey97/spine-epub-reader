@@ -212,7 +212,7 @@ test("Chapter limits are reported on navigation only, separately from read error
   assert.equal(messages.at(-1).chapter.path, paths.fixed);
 });
 
-test("Prefetch sends one bounded chapter to the current Webview", async (t) => {
+test("Prefetch serializes both directions, keeps one waiting neighbor and bounds the payload", async (t) => {
   const { receive, messages, book } = await readerHost(t);
   const visited = [];
   const started = Promise.withResolvers();
@@ -228,14 +228,16 @@ test("Prefetch sends one bounded chapter to the current Webview", async (t) => {
   await receive({ type: "ready" });
   const prefetch = receive({ type: "prefetchChapter", path: paths.second, id: 1 });
   await started.promise;
-  await receive({ type: "prefetchChapter", path: paths.fixed, id: 1 });
+  await receive({ type: "prefetchChapter", path: paths.notes, id: 1 });
+  await receive({ type: "prefetchChapter", path: paths.first, id: 1 });
+  assert.deepEqual(visited, [paths.second]);
   finish.resolve();
   await prefetch;
-  assert.deepEqual(visited, [paths.second]);
+  assert.deepEqual(visited, [paths.second, paths.first]);
   assert.deepEqual(messages.filter(({ type }) => type === "prefetchedChapter").map(({ path, id }) => ({ path, id })),
-    [{ path: paths.second, id: 1 }]);
+    [{ path: paths.second, id: 1 }, { path: paths.first, id: 1 }]);
   await receive({ type: "prefetchChapter", path: paths.fixed, id: 1 });
-  assert.equal(messages.filter(({ type }) => type === "prefetchedChapter").length, 1);
+  assert.equal(messages.filter(({ type }) => type === "prefetchedChapter").length, 2);
   await receive({ type: "chapter", path: paths.fixed, id: 2 });
   assert.equal(messages.at(-1).chapter.path, paths.fixed);
 });

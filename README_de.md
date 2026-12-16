@@ -39,7 +39,7 @@ Sie sind schon im dritten Kapitel. Was war im ersten Kapitel noch einmal mit *jo
 2. Mit **Open passage** lesen Sie an der Fundstelle weiter. **Back to selection** bringt Sie zum markierten Wort zurück, auch wenn es im selben Absatz zweimal vorkommt.
 3. Genügt der eine Satz, drücken Sie **Esc** und lesen Sie weiter. Suchergebnisse und Lesezeichen bleiben erhalten.
 
-- **Aufschlagen und loslesen.** Das Inhaltsverzeichnis öffnen Sie bei Bedarf. Beim Scrollen lädt Spine die benachbarten Kapitel vor. Die Erweiterung ist rund 240 KiB groß.
+- **Aufschlagen und loslesen.** Das Inhaltsverzeichnis öffnen Sie bei Bedarf. Beim Scrollen lädt Spine die benachbarten Kapitel vor. Die Erweiterung ist rund 243 KiB groß.
 - **Auch im geteilten Editor gut lesbar.** Reading nutzt eine Serifenschrift für lateinische Texte und passende Schriftformen für Chinesisch, Japanisch und Koreanisch. Der Zeilenabstand richtet sich nach der Sprache. Über das Reglersymbol sehen Sie Änderungen gleich auf der aktuellen Seite. Lange Codeblöcke und breite Tabellen lassen sich einzeln horizontal scrollen.
 - **Beispiele in den Editor übernehmen.** Kopieren Sie einen ganzen Codeblock, speichern Sie eine Textstelle oder fügen Sie sie mitsamt Buchtitel und Kapitel als Markdown in Ihre Notizen ein.
 - **Im Buch nachschlagen.** Lesen und Suchen laufen auf dem Erweiterungshost von VS Code. Spine erfasst keine Lesetelemetrie und sendet Suchbegriffe an keinen externen Dienst.
@@ -111,7 +111,7 @@ Wenn ein Kapitel in der Lesereihenfolge eines EPUBs mehrfach vorkommt, speichert
 
 Spine liest zuerst den Buchindex und lädt Kapitel und Ressourcen bei Bedarf. **DRM-freie EPUBs der Versionen 2 und 3** lassen sich direkt vom Datenträger bis zu **1.024 MiB (1 GiB)** öffnen. Für virtuelle Dateisysteme, die die gesamte Datei an den Erweiterungshost übertragen, gilt ein Limit von **160 MiB**. Kapitel lassen sich scrollen und einfache feste Einzelseitenlayouts vergrößern. Für eingebettete Ressourcen gilt in normalen Kapiteln eine Grenze von **20 MiB**. Weitere lokale Rasterbilder lassen sich über **View illustration** einzeln öffnen. Besteht ein einfach aufgebautes Kapitel ausschließlich aus mindestens drei großen hochformatigen oder annähernd quadratischen Bildern mit Breiten- und Höhenangaben, kann Spine sie beim Scrollen nachladen. Die Nummerierung folgt der Bildreihenfolge im Kapitel und kann von den gedruckten Seitenzahlen abweichen. Pro Bild gilt eine Grenze von **12 MiB**. Spine unterstützt keine Texterkennung (OCR). Doppelseiten sind für Text mit flexiblem Umbruch verfügbar. Vom Verlag fest vorgegebene Doppelseiten, Audio, Video und Media Overlays werden nicht unterstützt.
 
-Wenn Sie sich dem Seitenrand nähern, bereitet Spine das benachbarte Kapitel vor. Mit einer durchgehenden Scrollgeste auf dem Trackpad in eine Richtung wechseln Sie höchstens einmal das Kapitel. Scrollen Sie über den Seitenrand zurück, um am Ende der vorigen Seite weiterzulesen. Falls sich ein Kapitel nicht laden lässt, versuchen Sie es im Lesebereich erneut oder wechseln Sie zur nächsten Seite.
+**Über Kapitelgrenzen hinweg scrollen.** Bei horizontalem Text mit flexiblem Umbruch können der letzte Absatz und die nächste Kapitelüberschrift gleichzeitig zu sehen sein. Um den vorigen Absatz noch einmal zu lesen, scrollen Sie einfach ein Stück zurück. Spine bereitet den Umbruch benachbarter Kapitel vor und hält im Lesebereich höchstens drei Kapitel gleichzeitig offen. Bei großen Kapiteln oder einer langsamen Verbindung kann es kurz dauern. Im Seitenmodus, bei vertikalem Text, Scans, festem Layout und Kapiteln mit eigenem Scrollbereich bleibt die jeweilige Navigation erhalten. Lässt sich ein Kapitel nicht laden, können Sie es erneut versuchen oder überspringen.
 
 Spine öffnet Bücher im Nur-Lese-Modus und speichert Lesefortschritt, Lesezeichen und Darstellungseinstellungen auf dem VS-Code-Erweiterungshost. Es blockiert Skripte im Buch und eingebettete Inhalte aus dem Netz. Externe HTTP- oder HTTPS-Links öffnen sich im Browser, wenn Sie sie auswählen. Spine erfasst keine Telemetriedaten.
 
@@ -129,13 +129,13 @@ Für den Test verwendeten wir ein **74,3 MiB großes EPUB mit 72 bebilderten Kap
 
 | Reader | Zeit von Quick Open bis zur ersten dekodierten Abbildung |
 | --- | ---: |
-| **Spine 0.7.0** | **366 ms** |
-| Zovo EPUB Viewer | 651 ms |
-| Office Viewer | 2.998 ms |
+| **Spine 0.7.1** | **400 ms** |
+| Zovo EPUB Viewer | 666 ms |
+| Office Viewer | 2.841 ms |
 
-Bei 10 Kapitelwechseln dauerte der Wechsel bis zur abgeschlossenen Bilddekodierung in Spine **101 ms im Median und 133 ms am 95. Perzentil (P95)**. Die Zeit bis zur ersten Abbildung haben wir für jeden Reader einmal gemessen. Jeder Reader lief in einem eigenen VS-Code-Profil auf demselben Rechner. [Testaufbau und Ergebnisse](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#070-性能对照)
+Bei 10 Kapitelwechseln dauerte der Wechsel bis zur abgeschlossenen Bilddekodierung in Spine **142 ms im Median und 165 ms am 95. Perzentil (P95)**. Die Zeit bis zur ersten Abbildung haben wir für jeden Reader einmal gemessen. Jeder Reader lief in einem eigenen VS-Code-Profil auf demselben Rechner. [Testaufbau und Ergebnisse](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#071-性能对照)
 
-Bei allen drei kleinen DAISY-Testbüchern dekodierte Zovo das Cover am schnellsten. Wir öffneten jedes Buch fünfmal pro Reader. Die Mediane je Buch lagen bei **322–328 ms** für Zovo, **328–384 ms** für Spine und **671–710 ms** für Office Viewer. [Öffentliche Testbücher und Messwerte](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#daisy-公开样书复测)
+Bei allen drei kleinen DAISY-Testbüchern dekodierte Zovo das Cover am schnellsten. Wir öffneten jedes Buch fünfmal pro Reader. Die Mediane je Buch lagen bei **278–299 ms** für Zovo, **332–386 ms** für Spine und **668–679 ms** für Office Viewer. [Öffentliche Testbücher und Messwerte](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#071-性能对照)
 
 In einem separaten Node.js-Benchmark mit dem bebilderten EPUB haben wir über 12 Durchläufe die EPUB-Engine gemessen. Die erste Gruppe von Suchtreffern lag nach **0,2 ms im Median** vor. Die vollständige Suche dauerte **16,4 ms im Median**. [Benchmark-Skript](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 

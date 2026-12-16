@@ -39,7 +39,7 @@ You’re three chapters in. What did the author mean by *journal*?
 2. Choose **Open passage** for the full explanation. **Back to selection** takes you to the same occurrence, even if the word appears twice in one paragraph.
 3. If the sentence was enough, press **Esc** and keep reading. Your search and bookmarks are untouched.
 
-- **Start with the page.** Open an EPUB and scroll. The contents stay out of the way until you need them. Spine prepares adjacent chapters as you read. The extension is about 240 KiB.
+- **Start with the page.** Open an EPUB and scroll. The contents stay out of the way until you need them. Spine prepares adjacent chapters as you read. The extension is about 243 KiB.
 - **Read comfortably in a split.** Reading pairs Latin serif type with regional CJK fonts and adjusts line spacing to the language. Open the sliders to see changes on your page. Code and wide tables scroll horizontally within the text.
 - **Take an example with you.** Copy a whole code block, save a passage or paste a Markdown excerpt with the book title and chapter into your notes.
 - **Keep it local.** Spine reads on the VS Code extension host. It sends no reading telemetry and makes no external lookup requests.
@@ -111,7 +111,7 @@ If an EPUB lists the same chapter more than once, Spine tracks progress and book
 
 Spine reads the book index up front, then loads chapters and their assets as needed. It opens **DRM-free EPUB 2 and 3** files up to **1,024 MiB (1 GiB)** from disk. Virtual file systems that send the whole file to the extension host have a **160 MiB** limit. Read by scrolling through chapters or zoom in on basic single-page fixed layouts. Regular chapters can embed up to **20 MiB** of resources. Use **View illustration** to open additional local raster images individually. Simple image-only chapters with at least three large, portrait-like images and explicit dimensions can stream scans as you scroll. Scan numbers count images within the chapter and may differ from printed page numbers. The limit per image is **12 MiB**. Spine does not perform OCR. Two-page reading is for reflowable text. Publisher-defined fixed spreads, audio, video and media overlays are unsupported.
 
-Spine prepares the adjacent chapter as you approach the page edge. One continuous trackpad gesture in the same direction crosses at most one chapter boundary. Scroll back past the edge to pick up at the end of the previous page. If a chapter fails to load, retry it from the reading pane or skip to the next page.
+**Scroll across chapters.** In reflowable horizontal text, the last lines of one chapter and the next heading can share the screen. Scroll back a little to reread the previous paragraph. Spine lays out nearby chapters ahead of time and keeps at most three open in the reading area. A large chapter or a slow connection can still take a moment. Pages, vertical text, scans, fixed layouts and chapters with their own scroll area keep their separate navigation. If a chapter fails to load, retry it or skip ahead.
 
 Spine opens books in read-only mode and stores progress, bookmarks, and appearance settings on the VS Code extension host. It blocks book scripts and remote embeds. Select an external HTTP or HTTPS link to open it in your browser. Spine collects no telemetry.
 
@@ -129,13 +129,13 @@ We tested a **74.3 MiB EPUB with 72 illustrated chapters** on one Linux x64 mach
 
 | Reader | Quick Open to first decoded illustration |
 | --- | ---: |
-| **Spine 0.7.0** | **366 ms** |
-| Zovo EPUB Viewer | 651 ms |
-| Office Viewer | 2,998 ms |
+| **Spine 0.7.1** | **400 ms** |
+| Zovo EPUB Viewer | 666 ms |
+| Office Viewer | 2,841 ms |
 
-Across 10 chapter changes in Spine, the time from switching chapters to image decode was **101 ms at the median and 133 ms at the 95th percentile (P95)**. We ran the first-image test once per reader, using separate VS Code profiles on the same machine. [Test setup and results](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#070-性能对照)
+Across 10 chapter changes in Spine, the time from switching chapters to image decode was **142 ms at the median and 165 ms at the 95th percentile (P95)**. We ran the first-image test once per reader, using separate VS Code profiles on the same machine. [Test setup and results](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#071-性能对照)
 
-Zovo decoded the cover fastest on all three small DAISY test books. We opened each book five times per reader. Median times across the three books were **322–328 ms** for Zovo, **328–384 ms** for Spine, and **671–710 ms** for Office Viewer. [Public test books and measurements](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#daisy-公开样书复测)
+Zovo decoded the cover fastest on all three small DAISY test books. We opened each book five times per reader. Median times across the three books were **278–299 ms** for Zovo, **332–386 ms** for Spine, and **668–679 ms** for Office Viewer. [Public test books and measurements](https://github.com/Huey97/spine-epub-reader/blob/main/docs/testing.md#071-性能对照)
 
 We ran a separate Node.js benchmark on the illustrated EPUB. Across 12 runs, the EPUB engine returned the first batch of search results in **0.2 ms at the median** and finished the full scan in **16.4 ms at the median**. [Benchmark script](https://github.com/Huey97/spine-epub-reader/blob/main/scripts/measure.mjs)
 

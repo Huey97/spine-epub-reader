@@ -153,6 +153,11 @@ html, body { margin: 0; }
 :where(:root[data-spine-reading] h2) { font-size: 1.35em; }
 :where(:root[data-spine-reading] h3) { font-size: 1.16em; }
 :root:not([data-spine-fixed]) body > :first-child { margin-block-start: 0; }
+/* Leave one heading-sized break when adjacent chapters share a screen. */
+:root[data-spine-flow]:not([data-spine-fixed]) body {
+  padding-block: calc(clamp(16px, 3vw, 28px) / var(--spine-zoom)) calc(16px / var(--spine-zoom)) !important;
+}
+:where(:root[data-spine-flow] body > :last-child) { margin-block-end: 0; }
 @media (max-height: 250px) {
   :root[data-spine-note-preview] body { padding-block: 3px !important; }
   :root[data-spine-note-preview] body > :first-child :is(h1, h2, h3, h4, h5, h6):first-child {
@@ -258,7 +263,7 @@ const frameHtml = `<!doctype html><html><head><meta charset="utf-8">
 
 interface Callbacks {
   scroll?: () => void;
-  wheel?: (direction: -1 | 1, atEdge: boolean) => boolean;
+  wheel?: (direction: -1 | 1, atEdge: boolean, pixels?: number) => boolean;
   link: (value: Target | string, noteOpener?: Element) => void;
   key: (event: KeyboardEvent) => void;
   dismiss?: () => void;
@@ -354,12 +359,17 @@ export class Surface {
         }
         return;
       }
+      const step = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.readingViewport :
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+      if (this.canFlow) {
+        if (!this.canScrollText(event.target, direction)) return;
+        if (wheel(direction, this.distanceToEdge(direction) <= 2, delta * step)) event.preventDefault();
+        return;
+      }
       const nested = this.horizontalFlow && !horizontalWheel && this.canScrollInside(event.target, direction, false);
       if (wheel(direction, !nested && this.canTurnAtEdge(event.target, direction))) {
         event.preventDefault();
       } else if (!nested && !horizontalWheel && this.horizontalFlow && !this.hasSelection() && !this.canScrollInside(event.target, direction)) {
-        const step = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.readingViewport :
-          event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
         this.scrollAlongFlow(this.scrollPosition + delta * step);
         event.preventDefault();
       }
@@ -817,7 +827,7 @@ export class Surface {
       // Sticky and fixed passages need not stay in scroll order as the reader moves.
       if (!movesWithReading(element)) continue;
       const rect = this.firstFragment(element);
-      if (this.blockSize(rect) > 0) visible.push({ element, start: this.blockStart(rect) });
+      if (this.blockSize(rect) > 0) visible.push({ element, start: this.blockStart(rect, scroller) });
     }
     // Publisher styles can change visual order. Measure once and keep scroll capture logarithmic.
     this.markers = visible.sort((first, second) => first.start - second.start).map(({ element }) => element);
@@ -852,6 +862,7 @@ export class Surface {
     const mode = rootMode === "horizontal-tb" ? this.win.getComputedStyle(this.doc.body).writingMode : rootMode;
     this.horizontalFlow = viewport || mode === "horizontal-tb" ? 0 : mode.endsWith("-rl") ? -1 : 1;
     const horizontal = !viewport && !this.scans && !this.horizontalFlow;
+    root.toggleAttribute("data-spine-flow", horizontal && !!this.layoutSettled && this.prefs.pagination === "scroll");
     const reading = horizontal && this.prefs.font === "reading";
     if (reading && this.prefs.publisherStyles && !this.originalTypeMarked) {
       root.removeAttribute("data-spine-reading");
@@ -1150,9 +1161,8 @@ export class Surface {
     return Math.max(0, this.scrollExtent(scrolling, Boolean(this.horizontalFlow))) * this.scrollScale(scrolling);
   }
 
-  private blockStart(rect: DOMRect): number {
+  private blockStart(rect: DOMRect, scrolling = this.readingScroller): number {
     if (this.pages.active) return this.pages.start(rect);
-    const scrolling = this.readingScroller;
     if (scrolling === this.doc.body) {
       const port = scrolling.getBoundingClientRect();
       const scale = this.scrollScale(scrolling);
@@ -1178,12 +1188,34 @@ export class Surface {
       : { top: offset, left: resetInline ? 0 : undefined, behavior: "instant" });
   }
 
-  private distanceToEdge(direction: -1 | 1): number {
+  get canFlow(): boolean {
+    return this.prefs?.pagination === "scroll" && !this.horizontalFlow && !this.scans && !!this.chapter &&
+      !this.chapter.viewport && this.readingScroller === this.doc.documentElement;
+  }
+
+  canScrollText(target: EventTarget | null, direction: -1 | 1): boolean {
+    return !this.hasSelection() && !this.canScrollInside(target, direction);
+  }
+
+  get flowExtent(): number { return this.maxScroll; }
+
+  get flowHeight(): number {
+    const height = this.frame.clientHeight;
+    if (this.maxScroll) return height;
+    // Trim unused space under short sections without changing the iframe's
+    // viewport. Half a screen bounds the live window to three documents.
+    const bottom = this.doc.body.getBoundingClientRect().bottom * this.rectScale;
+    return Math.min(height, Math.max(Math.ceil(height / 2), Math.ceil(bottom)));
+  }
+
+  scrollToOffset(offset: number): void { this.scrollAlongFlow(offset); }
+
+  distanceToEdge(direction: -1 | 1): number {
     return direction < 0 ? this.scrollPosition : this.maxScroll - this.scrollPosition;
   }
 
   nearEdge(direction: -1 | 1): boolean {
-    return this.distanceToEdge(direction) <= this.readingViewport * 2;
+    return this.distanceToEdge(direction) <= this.readingViewport * (this.canFlow ? 6 : 2);
   }
 
   canTurnAtEdge(target: EventTarget | null, direction: -1 | 1): boolean {

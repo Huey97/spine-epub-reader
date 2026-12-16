@@ -11,7 +11,8 @@ export class TextActions {
   private readonly markdown = document.getElementById("copy-markdown")!;
   private readonly copy = document.getElementById("copy-block")!;
   private readonly status = document.getElementById("text-status")!;
-  private readonly doc: Document;
+  private doc!: Document;
+  private events?: AbortController;
   private block?: HTMLElement;
   private range?: Range;
   private request = 0;
@@ -19,10 +20,10 @@ export class TextActions {
   private selecting?: number;
   private paint = 0;
 
-  constructor(private readonly frame: HTMLIFrameElement, private readonly surface: Surface,
+  constructor(private frame: HTMLIFrameElement, private surface: Surface,
     private readonly t: (label: Label) => string, private readonly send: (message: FromReader) => void,
     lookBack: (origin: Origin, anchor: Range) => void) {
-    const doc = this.doc = frame.contentDocument!;
+    this.bind(frame, surface);
     document.addEventListener("pointerdown", event => {
       if (!this.tray.contains(event.target as Node)) this.close();
     });
@@ -44,17 +45,25 @@ export class TextActions {
     this.save.addEventListener("click", event => { if (event.isTrusted) this.act("saveBookmark"); });
     this.lookup.addEventListener("click", event => {
       if (!event.isTrusted || !this.range || !this.enabled() || this.lookup.hidden) return;
-      const label = doc.getSelection()?.toString();
+      const label = this.doc.getSelection()?.toString();
       if (!label?.trim() || label.length > 120) return this.close();
       const anchor = this.range;
-      const passage = surface.selectedPassage(anchor, label);
+      const passage = this.surface.selectedPassage(anchor, label);
       this.close();
       const range = passage?.excerpt.range;
       if (passage && range && range.endBlock === passage.position.block) {
         lookBack({ position: passage.position, excerpt: { range, label } }, anchor);
       }
     });
+  }
 
+  bind(frame: HTMLIFrameElement, surface: Surface): void {
+    this.events?.abort();
+    this.events = new AbortController();
+    const { signal } = this.events;
+    this.frame = frame;
+    this.surface = surface;
+    const doc = this.doc = frame.contentDocument!;
     doc.addEventListener("selectionchange", () => {
       if (this.block && !surface.hasSelection()) return;
       this.close();
@@ -66,7 +75,7 @@ export class TextActions {
           this.show();
         }, 90);
       }
-    });
+    }, { signal });
     const enter = (event: Event) => {
       if (this.range || !this.enabled() || surface.hasSelection()) return;
       const block = (event.target as Element).closest<HTMLElement>("pre");
@@ -77,10 +86,10 @@ export class TextActions {
       this.block = block;
       this.show();
     };
-    doc.addEventListener("pointerover", enter);
-    doc.addEventListener("focusin", enter);
-    doc.addEventListener("pointerout", () => this.leave());
-    doc.addEventListener("focusout", () => this.leave());
+    doc.addEventListener("pointerover", enter, { signal });
+    doc.addEventListener("focusin", enter, { signal });
+    doc.addEventListener("pointerout", () => this.leave(), { signal });
+    doc.addEventListener("focusout", () => this.leave(), { signal });
     const reposition = () => {
       if (this.tray.hidden || this.paint) return;
       this.paint = requestAnimationFrame(() => {
@@ -88,8 +97,8 @@ export class TextActions {
         this.place();
       });
     };
-    doc.addEventListener("scroll", reposition, { capture: true, passive: true });
-    frame.contentWindow!.addEventListener("resize", reposition);
+    doc.addEventListener("scroll", reposition, { capture: true, passive: true, signal });
+    frame.contentWindow!.addEventListener("resize", reposition, { signal });
     doc.addEventListener("keydown", event => {
       if (event.isComposing || event.altKey || event.shiftKey) return;
       // The transient confirmation can disappear while a pre still has keyboard focus.
@@ -110,7 +119,7 @@ export class TextActions {
         event.preventDefault();
         this.save.focus({ preventScroll: true });
       }
-    }, true);
+    }, { capture: true, signal });
   }
 
   private enabled(): boolean {
@@ -147,13 +156,15 @@ export class TextActions {
     this.place();
   }
 
-  private place(): void {
+  place(): void {
+    if (this.tray.hidden) return;
     const rect = this.range ? this.surface.selectionBounds(this.range) : this.block?.getBoundingClientRect();
     if (!rect) return;
     const scale = this.surface.textScale;
     const width = Math.min(this.frame.clientWidth, this.doc.documentElement.clientWidth);
     const height = this.frame.clientHeight;
-    const top = rect.top * scale, bottom = rect.bottom * scale;
+    const offset = this.frame.getBoundingClientRect().top - this.frame.parentElement!.getBoundingClientRect().top;
+    const top = offset + rect.top * scale, bottom = offset + rect.bottom * scale;
     if (!rect.width || bottom <= 0 || top >= height || rect.right * scale <= 0 || rect.left * scale >= width) {
       this.close();
       return;
