@@ -201,6 +201,12 @@ html, body { margin: 0; }
 :where(hr) { border: 0; border-block-start: 1px solid var(--spine-rule); }
 :where(a[href]) { color: var(--spine-link); text-underline-offset: .16em; }
 :where(a[href]:focus-visible, pre:focus-visible, summary:focus-visible) { outline: 2px solid var(--spine-link); outline-offset: 3px; }
+[data-spine-speaking] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--spine-link) 10%, transparent),
+    inset 0 0 0 100vmax color-mix(in srgb, var(--spine-link) 10%, transparent) !important;
+  border-radius: 3px;
+}
+@media (forced-colors: active) { [data-spine-speaking] { outline: 2px solid Highlight; } }
 [data-spine-highlight] { outline: 2px solid var(--spine-link); outline-offset: 4px; }
 /* The chapter loses focus while a selection action is open. Preserve the selected word's contrast. */
 ::selection { background-color: var(--spine-link); color: var(--spine-paper); }
@@ -1266,6 +1272,45 @@ export class Surface {
       else high = middle;
     }
     return Math.max(0, low - 1);
+  }
+
+  *spokenBlocks(): Generator<{ element: HTMLElement; text: string }> {
+    const start = this.markers[this.markerIndex(12)];
+    if (!start) return;
+    // A block may wrap paragraphs or contain inline math. Traverse each text
+    // node once so surrounding prose survives without repeating descendants.
+    const walker = this.doc.createTreeWalker(this.doc.body, NodeFilter.SHOW_TEXT);
+    walker.currentNode = start;
+    let element: HTMLElement | undefined;
+    let text = "";
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement!;
+      if (parent.closest("pre, [aria-hidden=true], rt, rp, math, svg, script, style") ||
+          !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const block = parent.closest<HTMLElement>("[data-spine-block]") ?? parent;
+      if (block !== element) {
+        if (element && text.trim()) yield { element, text };
+        element = block;
+        text = "";
+        const rect = this.firstFragment(block);
+        if (this.blockStart(rect) + (this.pages.active ? this.pages.size(block) : this.blockSize(rect)) <= 0) {
+          element = undefined;
+          continue;
+        }
+      }
+      text += node.nodeValue;
+    }
+    if (element && text.trim()) yield { element, text };
+  }
+
+  followSpeech(element: HTMLElement): void {
+    const rect = this.firstFragment(element);
+    const start = this.blockStart(rect);
+    const size = this.pages.active ? this.pages.size(element) : this.blockSize(rect);
+    if (start + size < 0 || start > this.readingViewport - 16 ||
+        (size < this.readingViewport && start + size > this.readingViewport)) {
+      this.revealLocation(element, size < this.readingViewport ? "center" : "start");
+    }
   }
 
   scanIndex(): number {

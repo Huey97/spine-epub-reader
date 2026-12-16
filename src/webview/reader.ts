@@ -2,6 +2,7 @@ import { defaults, errorText, maxBookmarks, position, preferences, sectionKey, s
 import { syncPalette } from "./palette";
 import { renderBookInfo } from "./book-info";
 import { Appearance } from "./appearance";
+import { Narration } from "./narration";
 import { ChapterFlow, type Pane } from "./flow";
 import { Footnotes } from "./footnotes";
 import { Illustrations } from "./illustrations";
@@ -68,6 +69,7 @@ const notice = byId("notice");
 const narrow = matchMedia("(max-width: 750px)");
 
 let surface: Surface;
+const narration = new Narration(t, message => vscode.postMessage(message), () => surface, () => frame);
 let textActions: TextActions;
 let context: ContextCard;
 let book: BookInfo;
@@ -437,6 +439,7 @@ function preparePane(location: SectionLocation, chapter: Chapter): Promise<boole
 }
 
 function activatePane(pane: Pane): void {
+  narration.stop();
   const focused = document.activeElement === frame;
   textActions.close();
   context.close();
@@ -539,12 +542,14 @@ function updateNavigation(): void {
   returnToText.title = label;
   jumpButton.disabled = !display || !!requested || frame.hidden;
   focusButton.disabled = jumpButton.disabled;
+  narration.button.disabled = jumpButton.disabled || !!scans;
   addBookmark.disabled = !display || !!requested || frame.hidden || bookmarks.length >= maxBookmarks;
 }
 
 function loadChapter(destination: Destination, replace = false): void {
   const key = sectionKey(destination);
   if (!indices.has(key)) return;
+  narration.stop();
   if (!destination.pixels) flow.align();
   textActions.close();
   context.close();
@@ -989,6 +994,9 @@ window.addEventListener("message", (event: MessageEvent<ToReader>) => {
   const data = event.data;
   if (!data || typeof data !== "object") return;
   switch (data.type) {
+    case "speech":
+      narration.receive(data);
+      break;
     case "book": {
       book = data.book;
       for (const [index, section] of book.sections.entries()) {
@@ -1191,7 +1199,7 @@ void createSurface(frame).then((created) => {
   }).observe(document.body, { attributes: true, attributeFilter: ["class", "data-vscode-theme-id"] });
   vscode.postMessage({ type: "ready" });
 });
-window.addEventListener("pagehide", () => { if (surface && book) savePosition(true); });
+window.addEventListener("pagehide", () => { narration.stop(); if (surface && book) savePosition(true); });
 document.addEventListener("visibilitychange", () => {
   if (!surface || !book) return;
   if (document.hidden) savePosition(true);

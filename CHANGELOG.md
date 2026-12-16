@@ -2,6 +2,8 @@
 
 ## 0.7.1
 
+- Read a selection or follow the current chapter with optional offline Mandarin and English voices. Adjust the speed, pause, or change voices from the headphones button. On Remote SSH the extension host synthesizes the text and the editor plays the audio.
+- Verify both voice archives before installation. Choose a download or an existing folder. Opening a book alone never starts a model or downloads a voice.
 - Scroll through chapter boundaries in reflowable horizontal text. The final paragraph and the next heading can share the viewport. Reverse direction without losing your place.
 - Lay out nearby chapters in isolated documents during idle time. Keep at most three chapter views and carry unused wheel motion across the boundary, including when loading over a remote connection.
 - Keep dedicated navigation for paginated text, vertical writing, scans, fixed pages and publisher scroll areas.

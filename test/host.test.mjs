@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { compileFunction } from "node:vm";
 import { marked } from "marked";
@@ -123,6 +123,7 @@ async function readerHost(t, storedBookmarks = [], entries, beforeWrite) {
   const api = {
     Uri: { joinPath: (base, ...parts) => new URL(parts.join("/"), base) },
     EventEmitter,
+    ProgressLocation: { Notification: 15 },
     workspace: { fs: {
       createDirectory: dir => mkdir(dir, { recursive: true }),
       readFile: async file => {
@@ -143,7 +144,8 @@ async function readerHost(t, storedBookmarks = [], entries, beforeWrite) {
   );
   module.exports.activate({
     extensionUri: new URL("file:///extension/"),
-    globalStorageUri: pathToFileURL(join(directory, "storage") + "/"),
+    globalStorageUri: Object.assign(pathToFileURL(join(directory, "storage") + "/"), { fsPath: join(directory, "storage") }),
+    extensionPath: fileURLToPath(new URL("..", import.meta.url)),
     subscriptions: [],
     globalState: {
       get: (key, fallback) => values.get(key) ?? fallback,
@@ -164,7 +166,7 @@ async function readerHost(t, storedBookmarks = [], entries, beforeWrite) {
   t.after(() => { disposePanel(); document.dispose(); });
   const book = await document.load;
   assert.ok(typeof book !== "string");
-  return { receive, messages, book, clipboard, document, api };
+  return { receive, messages, book, clipboard, document, api, directory };
 }
 
 test("A prepared first chapter can travel with the book exactly once", async t => {
@@ -539,3 +541,50 @@ test("Looking back in loose and nested markup respects document order, not block
   await receive({ ...request, id: 5, block: middle.block, direction: 1 });
   assert.deepEqual(messages.at(-2).hits.map(h => h.excerpt), ["Beta spoiler!"]);
 });
+
+function selectOfflineVoices(api, folder) {
+  api.window.showInformationMessage = async (_, options, download, local) => {
+    assert.equal(options.modal, true);
+    return local;
+  };
+  api.window.showOpenDialog = async () => [{ scheme: "file", fsPath: folder }];
+  api.window.withProgress = (_, run) => run({ report() {} }, { onCancellationRequested: () => ({ dispose() {} }) });
+}
+
+test("Narration rejects invalid requests and a modified offline archive before launching a worker", async t => {
+  const { api, receive, messages, directory } = await readerHost(t);
+  const speech = { type: "speak", id: 1, text: "hello", speed: 1, speaker: 0 };
+  for (const invalid of [{ id: "2" }, { speaker: -1 }, { speed: NaN }, { text: "a".repeat(321) }, { text: "  " }]) {
+    await receive({ ...speech, ...invalid });
+  }
+  assert.deepEqual(messages, []);
+  if (!["win32", "linux", "darwin"].includes(process.platform) || !["arm64", "x64"].includes(process.arch)) return;
+  api.window.showInformationMessage = async () => undefined;
+  await receive(speech);
+  assert.deepEqual(messages.pop(), { type: "speech", id: 1, error: "cancelled" });
+  await writeFile(join(directory, "kokoro-multi-lang-v1_1.tar.bz2"), "incorrect digest");
+  selectOfflineVoices(api, directory);
+  await receive(speech);
+  assert.deepEqual(messages.pop(), { type: "speech", id: 1, error: "failed" });
+  const pending = Promise.withResolvers();
+  api.window.showInformationMessage = () => pending.promise;
+  const request = receive(speech);
+  await receive({ type: "stopSpeech" });
+  pending.resolve(undefined);
+  await request;
+  assert.deepEqual(messages, []);
+});
+
+test("A verified offline voice pack installs without network access and emits real PCM",
+  { skip: !process.env.SPINE_VOICE_ARCHIVES, timeout: 150000 }, async t => {
+    const { api, receive, messages } = await readerHost(t);
+    selectOfflineVoices(api, process.env.SPINE_VOICE_ARCHIVES);
+    await receive({ type: "speak", id: 7, text: "在 PostgreSQL 中，事务提交之前，需要先把日志写入磁盘。", speed: 1, speaker: 29 });
+    const deadline = Date.now() + 55000;
+    while (!messages.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(messages[0]?.id, 7);
+    assert.ok(messages[0].pcm?.byteLength > 48000);
+    assert.ok(messages[0].pcm.some(value => value !== 0));
+    t.diagnostic("Seconds of real audio " + (messages[0].pcm.byteLength / 48000).toFixed(2));
+    await receive({ type: "stopSpeech" });
+  });

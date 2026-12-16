@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { Epub, externalReference, maxBufferedFileSize } from "./epub";
 import { BookError, chapterWeight, excerpt, maxBlockCopy, maxBookmarks, position, preferences, sectionKey, validExcerpt, type Bookmark, type BookInfo, type ErrorCode, type FromReader, type Position, type SectionLocation, type ToReader, type TocEntry } from "./model";
+import { Voice } from "./voice";
 import { viewHtml } from "./webview/html";
 
 const viewType = "spine-epub.reader";
@@ -204,6 +205,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     const { webview } = panel;
     const { extensionUri, globalState } = this.context;
     const local = (...parts: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, ...parts)).toString();
+    const voice = new Voice(this.context);
     let disposed = false;
     let generation = 0;
     let loadingChapter = false;
@@ -279,6 +281,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
       if (disposed || !message || typeof message !== "object") return;
       // The panel can outlive its script, whose request IDs restart on each ready message.
       if (message.type === "ready") {
+        voice.stop();
         generation++;
         pendingImage = undefined;
         requestedChapter = undefined;
@@ -305,6 +308,12 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
         }
         if (!(book instanceof Epub)) return;
         switch (message.type) {
+          case "speak":
+            await voice.speak(message, reply);
+            break;
+          case "stopSpeech":
+            voice.stop();
+            break;
           case "image":
             if (!Number.isSafeInteger(message.id) || !Number.isSafeInteger(message.index) || message.index < 0 ||
                 typeof message.path !== "string" || !book.has(message.path, message.occurrence)) return;
@@ -482,6 +491,7 @@ class ReaderProvider implements vscode.CustomReadonlyEditorProvider<ReaderDocume
     });
 
     panel.onDidDispose(() => {
+      voice.stop();
       disposed = true;
       receiver.dispose();
       bookmarkListener.dispose();

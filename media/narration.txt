@@ -1,0 +1,13 @@
+postgresql p ˌ O s t ɡ ɹ ɛ s k j ˌ u ˈ ɛ l
+postgres p ˈ O s t ɡ ɹ ɛ s
+epub ˈ i p ˌ ʌ b
+github ɡ ˈ ɪ t h ˌ ʌ b
+vscode v ˌ i ˌ ɛ s k ˈ O d
+cpu s ˌ i p ˌ i j ˈ u
+gpu ʤ ˌ i p ˌ i j ˈ u
+api ˌ A p ˌ i ˈ I
+kernelcore k ˈ ɜ ɹ n ᵊ l k ˌ ɔ ɹ
+movablecore m ˈ u v ə b ᵊ l k ˌ ɔ ɹ
+json ʤ ˈ A s ə n
+mysql m ˌ I ˌ ɛ s k j ˌ u ˈ ɛ l
+wal w ˈ ɔ l

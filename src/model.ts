@@ -211,6 +211,8 @@ export class BookError extends Error {
 }
 
 export type FromReader =
+  | { type: "speak"; id: number; text: string; speaker: number; speed: number }
+  | { type: "stopSpeech" }
   | { type: "ready" }
   | ({ type: "chapter"; id: number } & SectionLocation)
   | ({ type: "prefetchChapter"; id: number } & SectionLocation)
@@ -233,6 +235,7 @@ export type FromReader =
   | { type: "external"; url: string };
 
 export type ToReader =
+  | { type: "speech"; id: number; pcm?: Uint8Array; error?: "unavailable" | "cancelled" | "failed" }
   | { type: "book"; book: BookInfo; preferences: Preferences; position?: Position; bookmarks: Bookmark[]; bookmarkReadFailed?: boolean;
       initial?: { chapter: Chapter; occurrence?: number } }
   | { type: "chapter"; chapter: Chapter; id: number }

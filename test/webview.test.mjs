@@ -2849,3 +2849,86 @@ test("A prepared opening chapter avoids a round trip and Previous returns to the
   });
   assert.deepEqual(state.errors, []);
 });
+
+test("Narration starts on demand, buffers once, pauses and discards audio on chapter changes", async t => {
+  const { page, text, state } = await browserReader(t, { viewport: { width: 320, height: 530 }, chinese: true });
+  const requests = () => state.messages.filter(m => m.type === "speak");
+  const audio = id => page.evaluate(id => window.postMessage({ type: "speech", id, pcm: new Uint8Array(192000) }, "*"), id);
+  assert.equal(requests().length, 0);
+  await page.locator("#listen-button").click();
+  assert.equal(requests()[0].text, "事务日志与恢复");
+  await audio(requests()[0].id);
+  await text.locator("#start[data-spine-speaking]").waitFor();
+  await page.locator("#listen-pause").click();
+  assert.equal(await page.locator("#listen-status").innerText(), "已暂停");
+  assert.equal(requests().length, 2);
+  await audio(requests()[1].id);
+  await page.locator("#listen-pause").click();
+  assert.equal(await page.locator("#listen-status").innerText(), "正在朗读");
+  assert.equal(requests().length, 2);
+  await page.locator("#listen-speed").selectOption("1.15");
+  await page.locator("#listen-voice").selectOption("67");
+  assert.equal(requests().at(-1).speed, 1.15);
+  assert.equal(requests().at(-1).speaker, 67);
+  assert.equal(requests().at(-1).text, requests()[0].text);
+  assert.ok(await page.locator("#listening").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.locator("#next").click();
+  await text.locator("#examples").waitFor();
+  await audio(requests().at(-1).id);
+  assert.equal(await page.locator("#listening").isVisible(), false);
+  assert.equal(await text.locator("[data-spine-speaking]").count(), 0);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Narration reads just the selection, handles cancellation and leaves book markup intact", async t => {
+  const { page, text, state } = await browserReader(t);
+  const requests = () => state.messages.filter(m => m.type === "speak");
+  const button = page.locator("#listen-button");
+  const panel = page.locator("#listening");
+  await text.locator("#intro").evaluate(p => {
+    const range = document.createRange();
+    range.setStart(p.firstChild, 0);
+    range.setEnd(p.firstChild, 4);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await button.click();
+  assert.equal(requests()[0].text, "这组笔记");
+  await page.evaluate(id => window.postMessage({ type: "speech", id, pcm: new Uint8Array(9600) }, "*"), requests()[0].id);
+  await panel.waitFor({ state: "hidden" });
+  assert.equal(requests().length, 1);
+  await button.click();
+  await page.evaluate(id => window.postMessage({ type: "speech", id, error: "cancelled" }, "*"), requests().at(-1).id);
+  await panel.waitFor({ state: "hidden" });
+  await button.click();
+  await page.evaluate(id => window.postMessage({ type: "speech", id, error: "failed" }, "*"), requests().at(-1).id);
+  await page.locator("#listen-pause").waitFor({ state: "hidden" });
+  assert.match(await panel.innerText(), /offline audio/);
+  await page.keyboard.press("Escape");
+  assert.equal(await panel.isVisible(), false);
+  assert.match(await text.locator("#intro").innerText(), /^这组笔记记录/);
+  assert.deepEqual(state.errors, []);
+});
+
+test("Narration keeps prose around math and nested paragraphs, and skips hidden text and code", async t => {
+  const entries = testEntries();
+  entries[paths.first] = xhtml('<div id="start">One<p>Two <math><mi>x</mi></math> three</p>Four</div>' +
+    '<pre>do not say this</pre><p hidden>hidden words</p><p>Five</p>');
+  const sample = await Epub.open(await fixtureBytes(entries), "spoken");
+  t.after(() => sample.dispose());
+  const { page, state } = await browserReader(t, { book: sample });
+  await page.locator("#listen-button").click();
+  const phrases = [];
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && await page.locator("#listening").isVisible()) {
+    const item = state.messages.filter(m => m.type === "speak")[phrases.length];
+    if (item) {
+      phrases.push(item.text);
+      await page.evaluate(id => window.postMessage({ type: "speech", id, pcm: new Uint8Array(4800) }, "*"), item.id);
+    }
+    await page.waitForTimeout(35);
+  }
+  assert.deepEqual(phrases, ["One", "Two three", "Four", "Five"]);
+  assert.equal(await page.locator("#listening").isVisible(), false);
+  assert.deepEqual(state.errors, []);
+});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,14 +17,17 @@ const manifest = JSON.parse(await readFile(new URL("../package.json", import.met
 const vsix = resolve(process.env.SPINE_VSIX ?? `release/${manifest.name}-${manifest.version}.vsix`);
 
 // Electron in VS Code 1.106 can abort in the Node loader while its CLI worker shuts down.
-// Retry that native failure once. Installation errors and all reader assertions still fail immediately.
+// Only retry that specific native crash. Installation errors and reader assertions fail immediately.
 async function runCli(executable, args, options) {
-  try {
-    return await run(executable, args, options);
-  } catch (error) {
-    if (error.code !== 134 || !error.stderr?.includes("FATAL ERROR: v8::ToLocalChecked Empty MaybeLocal")) throw error;
-    console.warn("Retrying the VS Code CLI after its V8 worker aborted");
-    return run(executable, args, options);
+  for (let attempt = 0; ; ++attempt) {
+    try {
+      return await run(executable, args, options);
+    } catch (error) {
+      if (attempt === 2 || error.code !== 134 ||
+          !error.stderr?.includes("FATAL ERROR: v8::ToLocalChecked Empty MaybeLocal")) throw error;
+      console.warn("Retrying the VS Code CLI after its V8 worker aborted");
+      await delay((attempt + 1) * 300);
+    }
   }
 }
 
@@ -1039,3 +1042,36 @@ for (const [name, viewType, packagePath] of w3cReaders) {
     }
   });
 }
+
+test("Installed offline narration synthesizes on the extension host and follows paragraphs",
+  { skip: !desktop || !process.env.SPINE_VOICE_PACK, timeout: 90_000 }, async t => {
+    const isolate = await profile(t);
+    const platform = (process.platform === "win32" ? "win" : process.platform) + "-" + process.arch;
+    const storage = join(isolate.user, "User", "globalStorage", manifest.publisher + "." + manifest.name);
+    await mkdir(storage, { recursive: true });
+    await symlink(resolve(process.env.SPINE_VOICE_PACK), join(storage, "kokoro-multi-lang-v1_1-2.0.4-" + platform), "dir");
+    const filename = "Narration.epub";
+    await writeFixture(join(isolate.workspace, filename));
+    const { page } = await launch(isolate);
+    await fileInQuickOpen(page, filename);
+    const reader = await readerFrame(page);
+    const text = reader.frameLocator("#chapter");
+    await text.locator("#start").waitFor();
+    const started = performance.now();
+    await reader.locator("#listen-button").click();
+    await reader.waitForFunction(() => document.querySelector("#listen-status").textContent !== "Preparing audio…");
+    assert.equal(await reader.locator("#listen-status").textContent(), "Reading");
+    t.diagnostic("First audio after click " + Math.round(performance.now() - started) + " ms");
+    await text.locator("[data-spine-speaking]").waitFor();
+    await reader.locator("#listen-pause").click();
+    assert.equal(await reader.locator("#listen-status").textContent(), "Paused");
+    const initial = await text.locator("[data-spine-speaking]").innerText();
+    await reader.locator("#listen-pause").click();
+    await waitFor(async () => {
+      const current = await text.locator("[data-spine-speaking]").allInnerTexts();
+      return current.length && current[0] !== initial;
+    }, "The next paragraph was never spoken");
+    await reader.locator("#listen-stop").click();
+    assert.equal(await text.locator("[data-spine-speaking]").count(), 0);
+    assert.equal(await reader.locator("#listening").isVisible(), false);
+  });

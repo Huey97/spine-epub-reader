@@ -14,6 +14,9 @@ function attr(value: string): string {
 }
 
 const icons = {
+  listen: "M3 16v-4a9 9 0 0 1 18 0v4M3 14a2 2 0 0 1 2-2h2v8H5a2 2 0 0 1-2-2zM21 14a2 2 0 0 0-2-2h-2v8h2a2 2 0 0 0 2-2z",
+  pause: "M8 5v14M16 5v14",
+  play: "M6 4l13 8-13 8z",
   contents: "M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h9",
   appearance: "M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0",
   reading: "M3 19 9.5 4h1L17 19M5.5 14h9M2 19h4m8 0h5M19 5v5m-2.5-2.5h5",
@@ -74,6 +77,7 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
     </div>
       <button type="button" id="return-to-text" hidden>${icon("back")}${t("returnToText")}</button>
     <div class="toolbar-settings">
+      <button type="button" id="listen-button" aria-label="${t("listen")}" title="${t("listen")}" aria-controls="listening" aria-expanded="false" disabled>${icon("listen")}</button>
       <button id="appearance-button" type="button" aria-controls="appearance" aria-expanded="false" aria-label="${t("appearance")}" title="${t("appearance")}" disabled>
         ${icon("appearance")}<span class="tool-label">${t("appearance")}</span>
       </button>
@@ -214,6 +218,21 @@ export function viewHtml({ source, css, js, language }: ViewOptions): string {
       <p id="match-status" role="status" aria-atomic="true"></p>
     </main>
   </div>
+  <section id="listening" aria-label="${t("listen")}" hidden>
+    <button type="button" id="listen-pause" aria-label="${t("pause")}" title="${t("pause")}">${icon("pause")}${icon("play")}</button>
+    <span id="listen-status" role="status"></span>
+    <select id="listen-voice" aria-label="${t("voice")}" title="${t("voice")}">
+      <option value="29">${t("narrator")}</option>
+      <option value="67">${t("storyteller")}</option>
+      <option value="0" lang="en">English · US</option>
+      <option value="2" lang="en">English · UK</option>
+    </select>
+    <select id="listen-speed" aria-label="${t("speed")}" title="${t("speed")}">
+      <option value="0.85">0.85×</option><option value="1" selected>1×</option>
+      <option value="1.15">1.15×</option><option value="1.3">1.3×</option>
+    </select>
+    <button type="button" id="listen-stop" aria-label="${t("stop")}" title="${t("stop")}">${icon("close")}</button>
+  </section>
   <footer class="reading-footer">
     <button id="previous" type="button" aria-label="${t("previous")}" title="${t("previous")}" disabled>
       <span class="previous-arrow" aria-hidden="true">‹</span><span class="chapter-label">${t("previous")}</span>

@@ -20,6 +20,13 @@ const [extension, reader] = await Promise.all([
   }),
   build({
     ...common,
+    entryPoints: ["src/voice-worker.ts"],
+    outfile: "dist/voice-worker.cjs",
+    platform: "node",
+    target: "node22",
+  }),
+  build({
+    ...common,
     entryPoints: ["src/epub/index.ts", "src/webview/html.ts", "src/model.ts"],
     outdir: "dist/test",
     platform: "node",
