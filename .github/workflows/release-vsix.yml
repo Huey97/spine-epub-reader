@@ -42,7 +42,18 @@ jobs:
           mkdir -p "$code_dir"
           curl -fsSL --retry 3 https://update.code.visualstudio.com/1.106.3/linux-deb-x64/stable -o "$RUNNER_TEMP/code.deb"
           dpkg-deb -x "$RUNNER_TEMP/code.deb" "$code_dir"
-          VSCODE_EXECUTABLE="$code_dir/usr/share/code/code" xvfb-run -a -s '-screen 0 1460x940x24' npm run test:integration
+      - name: Verify the installed extension in VS Code
+        run: |
+          set -o pipefail
+          export VSCODE_EXECUTABLE="$RUNNER_TEMP/vscode/usr/share/code/code"
+          log="$RUNNER_TEMP/desktop-tests.log"
+          if ! xvfb-run -a -s '-screen 0 1460x940x24' npm run test:integration 2>&1 | tee "$log"; then
+            # Keep the failed test and its assertion visible on the workflow summary.
+            tail -70 "$log" | while IFS= read -r line; do
+              [[ -z "$line" ]] || printf '::error file=test/integration.test.mjs::%s\n' "${line:0:500}"
+            done
+            exit 1
+          fi
       - name: Publish to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
