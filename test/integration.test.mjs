@@ -399,10 +399,14 @@ test("The installed reader keeps type and position across eight VS Code themes",
       ["Quiet Light", "rgb(245, 245, 245)"], ["Monokai", "rgb(39, 40, 34)"],
       ["Solarized Light", "rgb(253, 246, 227)"], ["Solarized Dark", "rgb(0, 43, 54)"],
     ]) {
+      // Theme preview can repaint the book before VS Code closes its picker
+      // and restores focus. Send the palette shortcut from the workbench tab.
+      await page.locator(".part.editor .tab.active").first().focus();
       await command(page, "Color Theme");
       const themePicker = page.locator(".quick-input-widget");
       await themePicker.locator("input").fill(theme);
       await themePicker.locator(".monaco-list-row").filter({ hasText: theme }).first().click();
+      await themePicker.waitFor({ state: "hidden" });
       await waitFor(async () =>
         await text.locator("html").evaluate((node) => getComputedStyle(node).backgroundColor) === paper,
       `Changing to ${theme} did not update the reading paper`);

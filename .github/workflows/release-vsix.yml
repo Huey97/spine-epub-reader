@@ -49,9 +49,14 @@ jobs:
           log="$RUNNER_TEMP/desktop-tests.log"
           if ! xvfb-run -a -s '-screen 0 1460x940x24' npm run test:integration 2>&1 | tee "$log"; then
             # Keep the failed test and its assertion visible on the workflow summary.
-            tail -70 "$log" | while IFS= read -r line; do
-              [[ -z "$line" ]] || printf '::error file=test/integration.test.mjs::%s\n' "${line:0:500}"
-            done
+            node -e '
+              const output = require("node:fs").readFileSync(process.argv[1], "utf8")
+              const failures = output.split(/failing tests:/i).pop().trim().split(/\ntest at /)
+              for (const failure of failures.slice(0, 8)) {
+                const summary = failure.slice(-6000).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")
+                console.log("::error file=test/integration.test.mjs::" + summary)
+              }
+            ' "$log"
             exit 1
           fi
       - name: Publish to GitHub Releases
